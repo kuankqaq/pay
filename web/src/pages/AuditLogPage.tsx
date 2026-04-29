@@ -14,9 +14,9 @@ export default function AuditLogPage() {
     setError('')
     try {
       const result = await getAuditLog({ ...filters, page: p, size: 20 })
-      setLogs(result.records)
-      setTotal(result.total)
-      setPage(result.page)
+      setLogs(result.records || [])
+      setTotal(result.total || 0)
+      setPage(result.page || p)
     } catch (err: any) {
       setError(err?.message || '加载失败')
     } finally {
@@ -35,12 +35,13 @@ export default function AuditLogPage() {
 
   const totalPages = Math.ceil(total / 20)
 
-  const renderJSON = (raw: string) => {
+  const renderJSON = (raw?: string | null) => {
+    if (!raw) return '-'
     try {
       const obj = JSON.parse(raw)
       return <pre style={{ fontSize: 12, margin: 0, whiteSpace: 'pre-wrap' }}>{JSON.stringify(obj, null, 2)}</pre>
     } catch {
-      return raw || '-'
+      return raw
     }
   }
 
