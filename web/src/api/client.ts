@@ -9,6 +9,7 @@ export interface CheckoutPageData {
   points_balance: number
   csrf_token: string
   expired_at: string
+  return_url?: string
 }
 
 export interface PaymentConfirmResult {
@@ -17,6 +18,8 @@ export interface PaymentConfirmResult {
   amount: number
   balance_after: number
   paid_at: string
+  return_sign?: string
+  return_ts?: number
 }
 
 export interface ApiError {

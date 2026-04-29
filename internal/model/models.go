@@ -207,6 +207,26 @@ type AdminUser struct {
 	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
 }
 
+type UserAccount struct {
+	ID           int64     `db:"id" json:"id"`
+	Username     string    `db:"username" json:"username"`
+	PasswordHash string    `db:"password_hash" json:"-"`
+	Status       int       `db:"status" json:"status"`
+	CreatedAt    time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
+}
+
+type UserTransfer struct {
+	ID         int64     `db:"id" json:"id"`
+	TransferNo string    `db:"transfer_no" json:"transfer_no"`
+	FromUserID string    `db:"from_user_id" json:"from_user_id"`
+	ToUserID   string    `db:"to_user_id" json:"to_user_id"`
+	PointsType string    `db:"points_type" json:"points_type"`
+	Amount     int64     `db:"amount" json:"amount"`
+	Note       *string   `db:"note" json:"note"`
+	CreatedAt  time.Time `db:"created_at" json:"created_at"`
+}
+
 // --- Reconciliation ---
 
 type ReconciliationTask struct {
@@ -292,6 +312,7 @@ type CheckoutPageResponse struct {
 	PointsBalance int64  `json:"points_balance"`
 	CSRFToken     string `json:"csrf_token"`
 	ExpiredAt     string `json:"expired_at"`
+	ReturnURL     string `json:"return_url,omitempty"`
 }
 
 type PaymentConfirmResponse struct {
@@ -300,6 +321,35 @@ type PaymentConfirmResponse struct {
 	Amount       int64  `json:"amount"`
 	BalanceAfter int64  `json:"balance_after"`
 	PaidAt       string `json:"paid_at"`
+	ReturnSign   string `json:"return_sign,omitempty"`
+	ReturnTS     int64  `json:"return_ts,omitempty"`
+}
+
+type UserRegisterRequest struct {
+	Username string `json:"username" binding:"required"`
+	Password string `json:"password" binding:"required"`
+}
+
+type UserLoginRequest struct {
+	Username string `json:"username" binding:"required"`
+	Password string `json:"password" binding:"required"`
+}
+
+type UserTransferRequest struct {
+	ToUserID   string `json:"to_user_id" binding:"required"`
+	PointsType string `json:"points_type" binding:"required"`
+	Amount     int64  `json:"amount" binding:"required"`
+	Note       string `json:"note"`
+}
+
+type UserTransferRecord struct {
+	TransferNo string    `json:"transfer_no"`
+	Direction  string    `json:"direction"`
+	Counterparty string  `json:"counterparty"`
+	PointsType string    `json:"points_type"`
+	Amount     int64     `json:"amount"`
+	Note       *string   `json:"note,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type PaginatedLedgerResponse struct {
@@ -334,6 +384,8 @@ const (
 	LedgerTypeUnfreeze    = "unfreeze"
 	LedgerTypeCapture     = "capture"
 	LedgerTypeAdminAdjust = "admin_adjust"
+	LedgerTypeTransferOut = "transfer_out"
+	LedgerTypeTransferIn  = "transfer_in"
 )
 
 // Payment modes
@@ -374,6 +426,7 @@ const (
 	ErrCodeTokenInvalid        = 4002
 	ErrCodeCSRFMismatch        = 4003
 	ErrCodeRateLimited         = 4004
+	ErrCodeInvalidReturnURL    = 4005
 	ErrCodeRefundExceedsAmount = 5001
 	ErrCodeInternalError       = 9999
 )

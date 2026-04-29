@@ -1,10 +1,13 @@
 package service
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -392,4 +395,118 @@ func (s *AdminService) HandleAuditLog(c *gin.Context) {
 		"size":    size,
 		"records": logs,
 	}})
+}
+
+func (s *AdminService) HandleListApps(c *gin.Context) {
+	apps, err := postgres.ListMerchantApps(s.DB)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, model.APIResponse{Code: 0, Message: "success", Data: apps})
+}
+
+func (s *AdminService) HandleCreateApp(c *gin.Context) {
+	var req struct {
+		AppName      string   `json:"app_name" binding:"required"`
+		NotifyURL    string   `json:"notify_url" binding:"required"`
+		ReturnURLs   []string `json:"return_urls"`
+		IPWhitelist  []string `json:"ip_whitelist"`
+		RateLimitQPS int      `json:"rate_limit_qps"`
+		AppID        string   `json:"app_id"`
+		AppSecret    string   `json:"app_secret"`
+		NotifySecret string   `json:"notify_secret"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
+
+	appID := strings.TrimSpace(req.AppID)
+	if appID == "" {
+		appID = "app_" + randomHex(6)
+	}
+	appSecret := strings.TrimSpace(req.AppSecret)
+	if appSecret == "" {
+		appSecret = randomHex(32)
+	}
+	notifySecret := strings.TrimSpace(req.NotifySecret)
+	if notifySecret == "" {
+		notifySecret = randomHex(32)
+	}
+	qps := req.RateLimitQPS
+	if qps <= 0 {
+		qps = 100
+	}
+
+	app := &model.MerchantApp{
+		AppID:        appID,
+		AppName:      strings.TrimSpace(req.AppName),
+		AppSecret:    appSecret,
+		Status:       1,
+		NotifyURL:    strings.TrimSpace(req.NotifyURL),
+		NotifySecret: notifySecret,
+		ReturnURLs:   sanitizeStringList(req.ReturnURLs),
+		IPWhitelist:  sanitizeStringList(req.IPWhitelist),
+		RateLimitQPS: qps,
+	}
+	if err := postgres.CreateMerchantApp(s.DB, app); err != nil {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, model.APIResponse{Code: 0, Message: "success", Data: gin.H{
+		"app_id":        appID,
+		"app_name":      app.AppName,
+		"app_secret":    appSecret,
+		"notify_secret": notifySecret,
+		"notify_url":    app.NotifyURL,
+		"return_urls":   app.ReturnURLs,
+		"ip_whitelist":  app.IPWhitelist,
+		"rate_limit_qps": qps,
+		"status":         1,
+	}})
+}
+
+func (s *AdminService) HandleUpdateAppStatus(c *gin.Context) {
+	appID := strings.TrimSpace(c.Param("app_id"))
+	if appID == "" {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "app_id is required"})
+		return
+	}
+	var req struct {
+		Status int `json:"status"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
+	if req.Status != 0 && req.Status != 1 {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "status must be 0 or 1"})
+		return
+	}
+	if err := postgres.UpdateMerchantAppStatus(s.DB, appID, req.Status); err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, model.APIResponse{Code: 0, Message: "success"})
+}
+
+func randomHex(byteLen int) string {
+	buf := make([]byte, byteLen)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(buf)
+}
+
+func sanitizeStringList(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		trimmed := strings.TrimSpace(v)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }

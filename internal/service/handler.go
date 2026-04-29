@@ -2,7 +2,9 @@ package service
 
 import (
 	"log"
+	"net/url"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jmoiron/sqlx"
@@ -66,6 +68,10 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 	if req.NotifyURL == "" {
 		req.NotifyURL = app.NotifyURL
 	}
+	if req.ReturnURL != "" && !isReturnURLAllowed(req.ReturnURL, app.ReturnURLs) {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: model.ErrCodeInvalidReturnURL, Message: "return_url is not allowed"})
+		return
+	}
 
 	resp, statusCode, err := h.OrderSvc.CreateOrder(&req, appID.(string))
 	if err != nil {
@@ -75,6 +81,24 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 	}
 
 	c.JSON(statusCode, model.APIResponse{Code: 0, Message: "success", Data: resp})
+}
+
+func isReturnURLAllowed(raw string, allowHosts []string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, h := range allowHosts {
+		allowed := strings.ToLower(strings.TrimSpace(h))
+		if allowed == "" {
+			continue
+		}
+		if host == allowed || strings.HasSuffix(host, "."+allowed) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Handler) QueryOrder(c *gin.Context) {

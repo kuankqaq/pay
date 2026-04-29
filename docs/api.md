@@ -1,598 +1,290 @@
-# Points Pay API 文档
+﻿# Points Pay API 文档
 
-## 通用约定
+本文档描述 Points Pay 的全部对接接口，包含商户侧接口、收银台接口、管理端接口、用户中心接口，以及三方跳转支付的生产约束。
 
-### 基础 URL
+## 1. 通用约定
 
-- 生产环境：`https://pay.example.com/api/v1`
+### 1.1 Base URL
+
+- 生产环境：`https://pay.kuank.top/api/v1`
 - 开发环境：`http://localhost:8080/api/v1`
 
-### 响应格式
+### 1.2 响应格式
+
+所有接口统一返回：
 
 ```json
 {
   "code": 0,
   "message": "success",
-  "data": { ... }
+  "data": {}
 }
 ```
 
-### 错误码
+`code = 0` 表示成功，非 0 表示失败。
+
+### 1.3 常用错误码
 
 | 错误码 | 说明 |
-|--------|------|
+|---|---|
 | 0 | 成功 |
 | 1001 | 签名无效 |
 | 1002 | 应用已禁用 |
-| 1003 | 重复订单 (merchant_order_no 已存在) |
+| 1003 | 重复订单（merchant_order_no 已存在） |
 | 1004 | 幂等键无效 |
 | 2001 | 订单不存在 |
 | 2002 | 订单不可取消 |
 | 2003 | 订单不可退款 |
 | 3001 | 积分余额不足 |
 | 3002 | 账户不存在 |
-| 4001 | Token 已过期 |
+| 4001 | Token 过期 |
 | 4002 | Token 无效 |
-| 4003 | CSRF Token 不匹配 |
+| 4003 | CSRF 校验失败 |
 | 4004 | 请求频率过高 |
-| 5001 | 退款金额超出 |
+| 4005 | `return_url` 不在白名单 |
+| 5001 | 退款金额超限 |
 | 9999 | 内部错误 |
 
 ---
 
-## 一、业务方 API（需要签名验证）
+## 2. 商户 API（需签名）
 
-所有业务方 API 需要携带以下 HTTP 头：
+> 说明：本组接口要求业务方服务端发起请求并完成签名。
 
-```
-X-App-Id: app_a1b2c3d4
-X-Timestamp: 1714309200
-X-Nonce: a1b2c3d4e5f6a7b8 (32位随机hex)
-X-Signature: base64(HMAC-SHA256(app_secret, method+path+timestamp+nonce+body))
-```
+### 2.1 创建支付订单
 
-签名算法详见 [接入文档](./integration.md#签名算法)。
+`POST /api/v1/orders`
 
----
+#### 请求字段
 
-### 1.1 创建积分支付订单
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| app_id | string | 是 | 商户应用 ID |
+| merchant_order_no | string | 是 | 业务侧订单号（同 app 下唯一） |
+| user_id | string | 是 | 用户标识 |
+| points_type | string | 是 | 积分类型，如 `gold` |
+| amount | int64 | 是 | 支付积分数量（正整数） |
+| subject | string | 是 | 订单标题 |
+| body | string | 否 | 订单描述 |
+| return_url | string | 否 | 支付成功后的回跳地址（需命中白名单） |
+| mode | string | 否 | `direct` / `auth_capture`，默认 `direct` |
+| notify_url | string | 否 | 回调地址，不传则使用应用默认配置 |
+| metadata | object | 否 | 扩展字段 |
+| idempotency_key | string | 是 | 幂等键 |
 
-```
-POST /api/v1/orders
-```
-
-**请求体：**
+#### 请求示例
 
 ```json
 {
-  "app_id": "app_a1b2c3d4",
-  "merchant_order_no": "M20260428001",
-  "user_id": "user_12345",
+  "app_id": "app_demo_001",
+  "merchant_order_no": "M202604300001",
+  "user_id": "user_1001",
   "points_type": "gold",
-  "amount": 1000,
-  "subject": "Premium Membership (1 month)",
-  "body": "Subscription to premium tier for 30 days",
-  "return_url": "https://merchant.example.com/order/complete",
+  "amount": 500,
+  "subject": "会员续费",
+  "body": "月度会员",
+  "return_url": "https://merchant.example.com/pay/return",
   "mode": "direct",
-  "notify_url": "https://merchant.example.com/callback/payment",
-  "metadata": {
-    "plan": "premium",
-    "months": 1
-  },
-  "idempotency_key": "ik_abc123def456"
+  "idempotency_key": "ik_202604300001"
 }
 ```
 
-| 字段 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| app_id | string | 是 | 应用 ID |
-| merchant_order_no | string | 是 | 业务方订单号，同一 app 下唯一 |
-| user_id | string | 是 | 用户 ID |
-| points_type | string | 是 | 积分类型，如 gold |
-| amount | int64 | 是 | 支付积分数量（最小单位，正整数） |
-| subject | string | 是 | 订单标题 |
-| body | string | 否 | 订单描述 |
-| return_url | string | 否 | 支付完成后跳转地址 |
-| mode | string | 否 | 支付模式：`direct`(默认) / `auth_capture` |
-| notify_url | string | 否 | 通知地址（覆盖应用默认配置） |
-| metadata | object | 否 | 业务自定义数据 |
-| idempotency_key | string | 是 | 幂等键，用于防止重复创建 |
-
-**响应 (201)：**
+#### 成功响应示例
 
 ```json
 {
   "code": 0,
   "message": "success",
   "data": {
-    "order_no": "PP20260428000001",
-    "merchant_order_no": "M20260428001",
+    "order_no": "PP20260430000001",
+    "merchant_order_no": "M202604300001",
     "status": "pending",
-    "amount": 1000,
+    "amount": 500,
     "points_type": "gold",
     "mode": "direct",
-    "subject": "Premium Membership (1 month)",
-    "checkout_url": "https://pay.example.com/checkout?token=eyJhbGciOiJIUzI1NiJ9...",
-    "expired_at": "2026-04-28T10:15:00Z",
-    "created_at": "2026-04-28T10:00:00Z"
+    "subject": "会员续费",
+    "checkout_url": "https://pay.kuank.top/checkout?token=...",
+    "expired_at": "2026-04-30T10:15:00Z",
+    "created_at": "2026-04-30T10:00:00Z"
   }
 }
 ```
 
-> `checkout_url` 是用户点击后跳转到积分收银台的完整 URL。业务方应将该 URL 返回给前端，引导用户打开。
+### 2.2 查询订单
+
+- `GET /api/v1/orders/:order_no`
+- `GET /api/v1/orders/merchant/:merchant_order_no`
+
+### 2.3 取消订单
+
+`POST /api/v1/orders/:order_no/cancel`
+
+### 2.4 捕获订单（auth_capture）
+
+`POST /api/v1/orders/:order_no/capture`
+
+### 2.5 退款
+
+- `POST /api/v1/refunds`
+- `GET /api/v1/refunds/:refund_no`
+
+### 2.6 账户查询
+
+- `GET /api/v1/accounts/:user_id/balance`
+- `GET /api/v1/accounts/:user_id/ledger`
 
 ---
 
-### 1.2 查询订单
+## 3. 收银台 API（用户端）
 
-```
-GET /api/v1/orders/:order_no
-```
+### 3.1 获取收银台信息
 
-**响应：**
+`GET /api/v1/checkout/page?token=...`
+
+#### 返回字段
+
+- `order_no`
+- `subject`
+- `body`
+- `amount`
+- `points_type`
+- `points_balance`
+- `csrf_token`
+- `expired_at`
+- `return_url`（若创建订单时传入）
+
+### 3.2 确认支付
+
+`POST /api/v1/checkout/confirm`
 
 ```json
 {
-  "code": 0,
-  "data": {
-    "order_no": "PP20260428000001",
-    "merchant_order_no": "M20260428001",
-    "status": "paid",
-    "amount": 1000,
-    "points_type": "gold",
-    "mode": "direct",
-    "subject": "Premium Membership (1 month)",
-    "body": "Subscription to premium tier for 30 days",
-    "metadata": { "plan": "premium" },
-    "paid_at": "2026-04-28T10:05:00Z",
-    "expired_at": "2026-04-28T10:15:00Z",
-    "created_at": "2026-04-28T10:00:00Z"
-  }
+  "token": "xxx",
+  "csrf_token": "xxx"
 }
 ```
+
+#### 成功返回关键字段
+
+- `order_no`
+- `status`
+- `amount`
+- `balance_after`
+- `paid_at`
+- `return_ts`（可选）
+- `return_sign`（可选）
 
 ---
 
-### 1.3 按商户订单号查询
+## 4. 管理端 API
 
-```
-GET /api/v1/orders/merchant/:merchant_order_no
-```
+### 4.1 登录与鉴权
 
-返回格式同上。
+- `POST /api/v1/admin/login`
+- `POST /api/v1/admin/logout`
+- `GET /api/v1/admin/me`
 
----
+### 4.2 管理功能
 
-### 1.4 取消订单
-
-```
-POST /api/v1/orders/:order_no/cancel
-```
-
-**请求体：**
-
-```json
-{
-  "app_id": "app_a1b2c3d4",
-  "reason": "Customer requested cancellation"
-}
-```
-
-**响应：**
-
-```json
-{
-  "code": 0,
-  "data": {
-    "order_no": "PP20260428000001",
-    "status": "cancelled",
-    "cancelled_at": "2026-04-28T10:08:00Z"
-  }
-}
-```
-
-> - 仅 `pending` 和 `authorized` 状态的订单可取消
-> - `authorized` 状态取消时会解冻积分
-> - 取消后发送 `payment.cancelled` 通知
+- `GET /api/v1/admin/dashboard`
+- `GET /api/v1/admin/orders`
+- `POST /api/v1/admin/adjust`
+- `GET /api/v1/admin/audit`
+- `GET /api/v1/admin/accounts/:user_id`
 
 ---
 
-### 1.5 捕获订单（仅 auth_capture 模式）
+## 5. 用户中心 API（新增）
 
-```
-POST /api/v1/orders/:order_no/capture
-```
+### 5.1 用户注册
 
-**请求体：**
+`POST /api/v1/user/register`
 
 ```json
 {
-  "app_id": "app_a1b2c3d4",
-  "idempotency_key": "ik_capture_123"
+  "username": "alice",
+  "password": "alice-pass-123"
 }
 ```
 
-**响应：**
+### 5.2 用户登录
+
+`POST /api/v1/user/login`
+
+登录成功后服务端设置 `user_session` Cookie。
+
+### 5.3 用户信息
+
+- `GET /api/v1/user/me`
+- `POST /api/v1/user/logout`
+
+### 5.4 用户资产
+
+- `GET /api/v1/user/accounts`
+
+### 5.5 用户转账
+
+`POST /api/v1/user/transfers`
 
 ```json
 {
-  "code": 0,
-  "data": {
-    "order_no": "PP20260428000001",
-    "status": "paid",
-    "paid_at": "2026-04-28T10:05:00Z"
-  }
-}
-```
-
-> 仅 `authorized` 状态的订单可捕获。捕获成功后发送 `payment.succeeded` 通知。
-
----
-
-### 1.6 创建退款
-
-```
-POST /api/v1/refunds
-```
-
-**请求体：**
-
-```json
-{
-  "app_id": "app_a1b2c3d4",
-  "order_no": "PP20260428000001",
-  "refund_amount": 500,
-  "reason": "Partial refund for partial service",
-  "idempotency_key": "ik_refund_123"
-}
-```
-
-| 字段 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| app_id | string | 是 | 应用 ID |
-| order_no | string | 是 | 支付订单号 |
-| refund_amount | int64 | 是 | 退款金额，必须 > 0 |
-| reason | string | 否 | 退款原因 |
-| idempotency_key | string | 是 | 幂等键 |
-
-**响应：**
-
-```json
-{
-  "code": 0,
-  "data": {
-    "refund_no": "RF20260428000001",
-    "order_no": "PP20260428000001",
-    "original_amount": 1000,
-    "refund_amount": 500,
-    "reason": "Partial refund",
-    "status": "success",
-    "created_at": "2026-04-28T11:00:00Z"
-  }
-}
-```
-
-**退款规则：**
-
-- 仅 `paid` 或 `partial_refunded` 状态的订单可退款
-- 累计退款金额不能超过订单总额
-- 多次退款直到金额等于订单总额时，订单状态变为 `refunded`
-- 退款成功后发送 `refund.succeeded` 通知
-
----
-
-### 1.7 查询退款
-
-```
-GET /api/v1/refunds/:refund_no
-```
-
-**响应：**
-
-```json
-{
-  "code": 0,
-  "data": {
-    "refund_no": "RF20260428000001",
-    "order_no": "PP20260428000001",
-    "original_amount": 1000,
-    "refund_amount": 500,
-    "reason": "Partial refund",
-    "status": "success",
-    "created_at": "2026-04-28T11:00:00Z"
-  }
-}
-```
-
----
-
-### 1.8 查询积分余额
-
-```
-GET /api/v1/accounts/:user_id/balance?points_type=gold
-```
-
-**响应：**
-
-```json
-{
-  "code": 0,
-  "data": {
-    "user_id": "user_12345",
-    "points_type": "gold",
-    "balance": 4000,
-    "frozen_balance": 0
-  }
-}
-```
-
----
-
-### 1.9 查询积分流水
-
-```
-GET /api/v1/accounts/:user_id/ledger?points_type=gold&page=1&size=20
-```
-
-**响应：**
-
-```json
-{
-  "code": 0,
-  "data": {
-    "total": 150,
-    "page": 1,
-    "size": 20,
-    "records": [
-      {
-        "id": 1001,
-        "amount": -1000,
-        "type": "debit",
-        "balance_before": 5000,
-        "balance_after": 4000,
-        "description": "Payment for order PP20260428000001",
-        "created_at": "2026-04-28T10:05:00Z"
-      }
-    ]
-  }
-}
-```
-
-流水类型：`debit`(扣减) / `credit`(退款/发放) / `freeze`(冻结) / `unfreeze`(解冻) / `capture`(捕获) / `admin_adjust`(人工调账)
-
----
-
-## 二、收银台 API（用户端，无需签名）
-
-### 2.1 获取收银台信息
-
-```
-GET /api/v1/checkout/page?token={checkout_token}
-```
-
-**响应：**
-
-```json
-{
-  "code": 0,
-  "data": {
-    "order_no": "PP20260428000001",
-    "subject": "Premium Membership (1 month)",
-    "body": "Subscription to premium tier for 30 days",
-    "amount": 1000,
-    "points_type": "gold",
-    "points_balance": 5000,
-    "csrf_token": "csrf_a1b2c3d4e5f6a7b8",
-    "expired_at": "2026-04-28T10:15:00Z"
-  }
-}
-```
-
-> `points_balance` 由服务端根据 token 中的 user_id 查询，前端无法伪造。
-
----
-
-### 2.2 确认支付
-
-```
-POST /api/v1/checkout/confirm
-```
-
-**请求体：**
-
-```json
-{
-  "token": "eyJhbGciOiJIUzI1NiJ9...",
-  "csrf_token": "csrf_a1b2c3d4e5f6a7b8"
-}
-```
-
-**响应：**
-
-```json
-{
-  "code": 0,
-  "data": {
-    "order_no": "PP20260428000001",
-    "status": "paid",
-    "amount": 1000,
-    "balance_after": 4000,
-    "paid_at": "2026-04-28T10:05:00Z"
-  }
-}
-```
-
-**错误响应：**
-
-| 错误信息 | 说明 |
-|----------|------|
-| `token_invalid` | Token 过期或无效 |
-| `token_already_used` | Token 已使用（防重放） |
-| `csrf_invalid` | CSRF Token 无效 |
-| `insufficient_balance` | 积分余额不足 |
-| `order_not_payable` | 订单已支付/已取消/已过期 |
-
----
-
-## 三、管理端 API
-
-### 3.1 管理员登录
-
-```
-POST /api/v1/admin/login
-```
-
-**请求体：**
-
-```json
-{
-  "username": "admin",
-  "password": "your-password"
-}
-```
-
-**响应：**
-
-```json
-{
-  "code": 0,
-  "data": {
-    "token": "eyJhbGciOiJIUzI1NiJ9...",
-    "expires_in": 1800
-  }
-}
-```
-
-> Token 有效期 30 分钟。后续请求携带 `Authorization: Bearer {token}`。
-
----
-
-### 3.2 搜索订单
-
-```
-GET /api/v1/admin/orders?app_id=xxx&user_id=xxx&status=paid&page=1&size=20
-Authorization: Bearer {token}
-```
-
-需要角色：`operator` / `super_admin`
-
----
-
-### 3.3 手动调账
-
-```
-POST /api/v1/admin/adjust
-Authorization: Bearer {token}
-```
-
-**请求体：**
-
-```json
-{
-  "user_id": "user_12345",
+  "to_user_id": "bob",
   "points_type": "gold",
-  "amount": 500,
-  "reason": "补偿发放 - 活动奖励漏发"
+  "amount": 100,
+  "note": "gift"
 }
 ```
 
-> `amount` 正数为增加积分，负数为扣减积分。需要 `super_admin` 角色。操作自动记录审计日志。
+### 5.6 转账记录
+
+`GET /api/v1/user/transfers?page=1&size=20`
 
 ---
 
-### 3.4 管理端首页统计
+## 6. 三方跳转支付生产约束
 
-```
-GET /api/v1/admin/dashboard
-Authorization: Bearer {token}
-```
+### 6.1 return_url 白名单
 
-**响应：**
+创建订单时若传 `return_url`，其 host 必须命中商户应用配置的 `return_urls`。不匹配返回错误码 `4005`。
 
-```json
-{
-  "code": 0,
-  "data": {
-    "today_orders": 156,
-    "today_revenue": 50000,
-    "pending_orders": 12,
-    "total_accounts": 3420,
-    "recent_orders": [
-      {
-        "order_no": "PP20260428000001",
-        "merchant_order_no": "M20260428001",
-        "status": "paid",
-        "amount": 1000,
-        "points_type": "gold",
-        "mode": "direct",
-        "subject": "Premium Membership",
-        "created_at": "2026-04-28T10:00:00Z"
-      }
-    ]
-  }
-}
-```
+### 6.2 回跳参数
 
-> 所有已登录的管理员均可访问。
+支付成功回跳会携带：
+
+- `order_no`
+- `status`
+- `ts`
+- `sign`
+
+### 6.3 回跳签名算法
+
+`sign = base64(hmac_sha256(notify_secret, order_no + "|" + status + "|" + ts))`
+
+建议业务方：
+
+1. 校验 `ts` 时间窗（防重放）
+2. 校验 `sign` 后再落业务状态
+3. 与异步通知联合确认最终状态
 
 ---
 
-### 3.5 查询用户积分账户
+## 7. 异步通知
 
-```
-GET /api/v1/admin/accounts/:user_id
-Authorization: Bearer {token}
-```
+事件类型：
 
-需要角色：`operator` / `super_admin`
+- `payment.succeeded`
+- `payment.cancelled`
+- `payment.expired`
+- `refund.succeeded`
+- `refund.failed`
 
-**响应：**
-
-```json
-{
-  "code": 0,
-  "data": [
-    {
-      "user_id": "user_12345",
-      "points_type": "gold",
-      "balance": 4000,
-      "frozen_balance": 500
-    },
-    {
-      "user_id": "user_12345",
-      "points_type": "silver",
-      "balance": 2000,
-      "frozen_balance": 0
-    }
-  ]
-}
-```
-
-> 返回该用户在所有积分类型下的账户余额和冻结余额。
+建议对 `notify_id` 做幂等处理。
 
 ---
 
-### 3.6 查询审计日志
+## 8. 排障建议
 
-```
-GET /api/v1/admin/audit?target_type=account&target_id=1&page=1&size=20
-Authorization: Bearer {token}
-```
-
-需要角色：`operator` / `super_admin`
-
----
-
-## 四、异步通知
-
-系统在以下事件发生时向业务方 `notify_url` 发送 POST 通知：
-
-| 事件类型 | 触发时机 |
-|----------|----------|
-| `payment.succeeded` | 支付成功 |
-| `payment.cancelled` | 订单取消 |
-| `payment.expired` | 订单过期 |
-| `refund.succeeded` | 退款成功 |
-| `refund.failed` | 退款失败 |
-
-通知格式和验签详见 [接入文档 - 异步通知](./integration.md#异步通知)。
+1. 报 `4005`：检查 `return_url` 与白名单域名是否匹配。
+2. 收银台提示 `token_invalid`：检查 token 是否过期或被重复使用。
+3. `csrf_invalid`：检查页面刷新后是否提交了旧 token。
+4. 未收到通知：检查 `notify_url` 可达性、响应码与签名校验逻辑。

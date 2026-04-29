@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -94,6 +97,12 @@ func (s *PaymentService) GetCheckoutPageData(tokenStr string) (*model.CheckoutPa
 		PointsBalance: account.Balance,
 		CSRFToken:     csrfToken,
 		ExpiredAt:     order.ExpiredAt.Format(time.RFC3339),
+		ReturnURL: func() string {
+			if order.ReturnURL == nil {
+				return ""
+			}
+			return *order.ReturnURL
+		}(),
 	}, nil
 }
 
@@ -208,13 +217,20 @@ func (s *PaymentService) executeDirectPayment(claims *security.CheckoutClaims) (
 	// Enqueue notification (async, after commit)
 	s.enqueueNotify(order, nil)
 
-	return &model.PaymentConfirmResponse{
+	resp := &model.PaymentConfirmResponse{
 		OrderNo:      order.OrderNo,
 		Status:       model.StatusPaid,
 		Amount:       order.Amount,
 		BalanceAfter: newBalance,
 		PaidAt:       time.Now().Format(time.RFC3339),
-	}, nil
+	}
+
+	if sig, ts, err := s.buildReturnSignature(order); err == nil {
+		resp.ReturnSign = sig
+		resp.ReturnTS = ts
+	}
+
+	return resp, nil
 }
 
 // ConfirmAuthPayment freezes points for auth_capture mode.
@@ -431,4 +447,17 @@ func (s *PaymentService) enqueueNotify(order *model.PointsOrder, paidAt *time.Ti
 	if err := EnqueueNotify(s.Redis, job); err != nil {
 		log.Printf("[Payment] failed to enqueue notify for order %s: %v", order.OrderNo, err)
 	}
+}
+
+func (s *PaymentService) buildReturnSignature(order *model.PointsOrder) (string, int64, error) {
+	app, err := postgres.GetMerchantApp(s.DB, order.AppID)
+	if err != nil {
+		return "", 0, err
+	}
+	ts := time.Now().Unix()
+	payload := fmt.Sprintf("%s|%s|%d", order.OrderNo, order.Status, ts)
+	mac := hmac.New(sha256.New, []byte(app.NotifySecret))
+	mac.Write([]byte(payload))
+	sign := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return sign, ts, nil
 }

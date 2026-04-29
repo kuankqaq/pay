@@ -45,6 +45,7 @@ func main() {
 
 	h := service.NewHandler(db, redisClient, cfg.CheckoutSecret, cfg.CheckoutBaseURL, cfg.OrderExpireMins)
 	adminSvc := service.NewAdminService(db, cfg.JWTSecret, redisClient)
+	userSvc := service.NewUserService(db, redisClient)
 
 	notifyCtx, notifyCancel := context.WithCancel(context.Background())
 	defer notifyCancel()
@@ -97,6 +98,23 @@ func main() {
 				admin.POST("/adjust", middleware.RequireRole(model.RoleSuperAdmin), adminSvc.HandleManualAdjust)
 				admin.GET("/audit", middleware.RequireRole(model.RoleOperator, model.RoleSuperAdmin), adminSvc.HandleAuditLog)
 				admin.GET("/accounts/:user_id", middleware.RequireRole(model.RoleOperator, model.RoleSuperAdmin), adminSvc.HandleGetAccount)
+				admin.GET("/apps", middleware.RequireRole(model.RoleOperator, model.RoleSuperAdmin), adminSvc.HandleListApps)
+				admin.POST("/apps", middleware.RequireRole(model.RoleSuperAdmin), adminSvc.HandleCreateApp)
+				admin.POST("/apps/:app_id/status", middleware.RequireRole(model.RoleSuperAdmin), adminSvc.HandleUpdateAppStatus)
+			}
+		}
+
+		user := api.Group("/user")
+		{
+			user.POST("/register", userSvc.HandleRegister)
+			user.POST("/login", userSvc.HandleLogin)
+			user.POST("/logout", userSvc.HandleLogout)
+			user.Use(middleware.UserAuth(redisClient))
+			{
+				user.GET("/me", userSvc.HandleCurrentUser)
+				user.GET("/accounts", userSvc.HandleAccounts)
+				user.POST("/transfers", userSvc.HandleTransfer)
+				user.GET("/transfers", userSvc.HandleTransferList)
 			}
 		}
 	}

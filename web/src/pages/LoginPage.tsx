@@ -1,8 +1,8 @@
-import { useState, FormEvent } from 'react'
-import { login, LoginResult } from '../api/admin'
+import { FormEvent, useState } from 'react'
+import { login } from '../api/admin'
 
 interface Props {
-  onLogin: (result: LoginResult) => void
+  onLogin: () => void
 }
 
 export default function LoginPage({ onLogin }: Props) {
@@ -20,8 +20,8 @@ export default function LoginPage({ onLogin }: Props) {
     setError('')
     setLoading(true)
     try {
-      const result = await login(username, password)
-      onLogin(result)
+      await login(username.trim(), password)
+      onLogin()
     } catch (err: any) {
       setError(err?.message || '登录失败，请重试')
     } finally {
@@ -31,46 +31,25 @@ export default function LoginPage({ onLogin }: Props) {
 
   return (
     <div className="login-page">
-      <div className="login-card">
+      <div className="login-card admin-card">
         <h1 className="login-title">积分支付管理后台</h1>
-        <p className="login-subtitle">请使用管理员账号登录</p>
-
+        <p className="login-subtitle">使用管理员账号访问运营与审计能力</p>
         {error && <div className="login-error">{error}</div>}
-
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label>用户名</label>
-            <input
-              className="form-input"
-              type="text"
-              value={username}
-              onChange={e => setUsername(e.target.value)}
-              placeholder="请输入用户名"
-              autoComplete="username"
-              autoFocus
-            />
+            <input className="form-input" value={username} onChange={e => setUsername(e.target.value)} autoFocus />
           </div>
           <div className="form-group">
             <label>密码</label>
-            <input
-              className="form-input"
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="请输入密码"
-              autoComplete="current-password"
-            />
+            <input className="form-input" type="password" value={password} onChange={e => setPassword(e.target.value)} />
           </div>
-          <button
-            className="btn btn-primary"
-            type="submit"
-            disabled={loading}
-            style={{ marginTop: 8 }}
-          >
-            {loading ? '登录中...' : '登 录'}
+          <button className="btn btn-primary" type="submit" disabled={loading}>
+            {loading ? '登录中...' : '登录后台'}
           </button>
         </form>
       </div>
     </div>
   )
 }
+

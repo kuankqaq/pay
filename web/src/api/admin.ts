@@ -73,6 +73,30 @@ export interface AuditLogResult {
   records: AuditLogRecord[]
 }
 
+export interface MerchantApp {
+  app_id: string
+  app_name: string
+  status: number
+  notify_url: string
+  return_urls: string[]
+  ip_whitelist: string[]
+  rate_limit_qps: number
+  created_at: string
+  updated_at: string
+}
+
+export interface CreatedMerchantApp {
+  app_id: string
+  app_name: string
+  app_secret: string
+  notify_secret: string
+  notify_url: string
+  return_urls: string[]
+  ip_whitelist: string[]
+  rate_limit_qps: number
+  status: number
+}
+
 // Auth
 export function login(username: string, password: string): Promise<LoginResult> {
   return request<LoginResult>('/admin/login', {
@@ -153,5 +177,29 @@ export function manualAdjust(data: {
   return request<void>('/admin/adjust', {
     method: 'POST',
     body: JSON.stringify(data),
+  })
+}
+
+export function listMerchantApps(): Promise<MerchantApp[]> {
+  return request<MerchantApp[]>('/admin/apps')
+}
+
+export function createMerchantApp(data: {
+  app_name: string
+  notify_url: string
+  return_urls: string[]
+  ip_whitelist: string[]
+  rate_limit_qps?: number
+}): Promise<CreatedMerchantApp> {
+  return request<CreatedMerchantApp>('/admin/apps', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateMerchantAppStatus(appId: string, status: 0 | 1): Promise<void> {
+  return request<void>(`/admin/apps/${encodeURIComponent(appId)}/status`, {
+    method: 'POST',
+    body: JSON.stringify({ status }),
   })
 }
