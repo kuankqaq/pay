@@ -6,7 +6,6 @@
 |------|------|
 | 服务器 | `103.233.252.172` |
 | SSH | `ssh -p 10086 root@103.233.252.172` |
-| 源码目录 | `/opt/pay` |
 | 部署目录 | `/opt/pay` |
 | 后端端口 | `8080` |
 | 数据库 | PostgreSQL `localhost:5432` / 库 `crazu` / 用户 `CRazu` |
@@ -17,58 +16,60 @@
 
 ## 更新部署步骤
 
-本地修改代码后，上传变更文件到服务器，然后一行命令完成编译和重启。
-
-### 1. 上传变更文件
+### 1. 本地编译 Linux 后端
 
 ```bash
-# 上传后端源文件
-scp -P 10086 -r internal/* root@103.233.252.172:/opt/pay/internal/
-scp -P 10086 cmd/server/main.go root@103.233.252.172:/opt/pay/cmd/server/
-
-# 上传前端源文件
-scp -P 10086 -r web/src/* root@103.233.252.172:/opt/pay/web/src/
-
-# 上传迁移文件（有变更时）
-scp -P 10086 migrations/*.sql root@103.233.252.172:/opt/pay/migrations/
-
-# 上传配置文件（有变更时）
-scp -P 10086 .env root@103.233.252.172:/opt/pay/
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/server cmd/server/main.go
 ```
 
-### 2. 编译 + 部署 + 重启（一行命令）
+### 2. 构建前端
 
 ```bash
-ssh -p 10086 root@103.233.252.172 "export PATH=\$PATH:/usr/local/go/bin && cd /opt/pay && GOPROXY=https://goproxy.cn,direct go build -o /opt/pay/server cmd/server/main.go && cd web && npm run build && cp -r dist/* /opt/pay && pkill server; cd /opt/pay && nohup ./server > /var/log/pay.log 2>&1 &"
+cd web && npm run build
 ```
 
-### 3. 验证
+### 3. 上传并重启
 
 ```bash
-curl -s http://pay.kuank.top/health
+# 上传后端
+scp -P 10086 bin/server root@103.233.252.172:/opt/pay/server
+
+# 上传前端
+scp -P 10086 -r web/dist/* root@103.233.252.172:/opt/pay/
+
+# 重启服务 (systemd 会自动加载 /opt/pay/.env)
+ssh -p 10086 root@103.233.252.172 "systemctl restart pay"
+
+# 验证
+curl -s https://pay.kuank.top/health
+```
+
+### 4. 一行部署（合并版）
+
+```bash
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/server cmd/server/main.go && \
+cd web && npm run build && cd .. && \
+scp -P 10086 bin/server root@103.233.252.172:/opt/pay/server && \
+scp -P 10086 -r web/dist/* root@103.233.252.172:/opt/pay/ && \
+ssh -p 10086 root@103.233.252.172 "systemctl restart pay" && \
+curl -s https://pay.kuank.top/health
 ```
 
 ---
 
-## 单独操作
+## 服务管理
 
-### 只更新后端
-
-```bash
-ssh -p 10086 root@103.233.252.172 "export PATH=\$PATH:/usr/local/go/bin && cd /opt/pay && GOPROXY=https://goproxy.cn,direct go build -o /opt/pay/server cmd/server/main.go && pkill server; cd /opt/pay && nohup ./server > /var/log/pay.log 2>&1 &"
-```
-
-### 只更新前端
+服务器使用 systemd 管理后端进程：
 
 ```bash
-ssh -p 10086 root@103.233.252.172 "cd /opt/pay/web && npm run build && cp -r dist/* /opt/pay/"
+systemctl restart pay   # 重启
+systemctl stop pay      # 停止
+systemctl start pay     # 启动
+systemctl status pay    # 查看状态
+journalctl -u pay -f    # 查看日志
 ```
 
-### 数据库迁移
-
-```bash
-ssh -p 10086 root@103.233.252.172 "/www/server/pgsql/bin/psql -h localhost -U CRazu -d crazu -f /opt/pay/migrations/000001_init.sql"
-```
+服务配置文件：`/etc/systemd/system/pay.service`
 
 ---
 
@@ -76,7 +77,7 @@ ssh -p 10086 root@103.233.252.172 "/www/server/pgsql/bin/psql -h localhost -U CR
 
 ```bash
 # 应用日志
-ssh -p 10086 root@103.233.252.172 "tail -50 /var/log/pay.log"
+ssh -p 10086 root@103.233.252.172 "journalctl -u pay -n 50"
 
 # Nginx 日志
 ssh -p 10086 root@103.233.252.172 "tail -50 /www/wwwlogs/pay.kuank.top.log"
@@ -111,19 +112,37 @@ location / {
 
 ## 首次部署
 
-首次部署需要先把源码上传到服务器：
-
 ```bash
 # 创建目录
-ssh -p 10086 root@103.233.252.172 "mkdir -p /opt/pay/cmd/server /opt/pay/internal /opt/pay/web /opt/pay/migrations"
+ssh -p 10086 root@103.233.252.172 "mkdir -p /opt/pay"
 
 # 上传全部源文件
-scp -P 10086 -r internal/* root@103.233.252.172:/opt/pay/internal/
-scp -P 10086 cmd/server/main.go root@103.233.252.172:/opt/pay/cmd/server/
-scp -P 10086 -r web/src web/package.json web/tsconfig.json web/vite.config.ts web/index.html root@103.233.252.172:/opt/pay/web/
+scp -P 10086 bin/server root@103.233.252.172:/opt/pay/
+scp -P 10086 -r web/dist/* root@103.233.252.172:/opt/pay/
+scp -P 10086 .env root@103.233.252.172:/opt/pay/
 scp -P 10086 migrations/*.sql root@103.233.252.172:/opt/pay/migrations/
-scp -P 10086 go.mod go.sum .env root@103.233.252.172:/opt/pay/
 
-# 服务器上安装依赖并执行迁移
-ssh -p 10086 root@103.233.252.172 "cd /opt/pay/web && npm install && cd /opt/pay && /www/server/pgsql/bin/psql -h localhost -U CRazu -d crazu -f migrations/000001_init.sql"
+# 执行数据库迁移
+ssh -p 10086 root@103.233.252.172 "/www/server/pgsql/bin/psql -h localhost -U CRazu -d crazu -f /opt/pay/migrations/000001_init.sql"
+
+# 创建 systemd 服务
+ssh -p 10086 root@103.233.252.172 'cat > /etc/systemd/system/pay.service << EOF
+[Unit]
+Description=Points Pay Server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pay
+EnvironmentFile=/opt/pay/.env
+ExecStart=/opt/pay/server
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable pay
+systemctl start pay'
 ```

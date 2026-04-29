@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+
+	"github.com/joho/godotenv"
 )
 
 type Config struct {
@@ -25,6 +27,8 @@ type Config struct {
 }
 
 func Load() *Config {
+	_ = godotenv.Load() // 自动加载 .env 文件，忽略文件不存在的错误
+
 	return &Config{
 		ServerPort:      getEnvInt("SERVER_PORT", 8080),
 		DBHost:          getEnv("DB_HOST", "localhost"),
