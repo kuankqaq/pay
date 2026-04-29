@@ -1,0 +1,73 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
+type Config struct {
+	ServerPort     int
+	DBHost         string
+	DBPort         int
+	DBUser         string
+	DBPassword     string
+	DBName         string
+	DBSSLMode      string
+	RedisAddr      string
+	RedisPassword  string
+	RedisDB        int
+	JWTSecret      string
+	CheckoutSecret string
+	EncryptKey     string // AES-256 key for encrypting notify_secret
+	CheckoutBaseURL string
+	OrderExpireMins int
+}
+
+func Load() *Config {
+	return &Config{
+		ServerPort:      getEnvInt("SERVER_PORT", 8080),
+		DBHost:          getEnv("DB_HOST", "localhost"),
+		DBPort:          getEnvInt("DB_PORT", 5432),
+		DBUser:          getEnv("DB_USER", "postgres"),
+		DBPassword:      getEnv("DB_PASSWORD", ""),
+		DBName:          getEnv("DB_NAME", "points_pay"),
+		DBSSLMode:       getEnv("DB_SSLMODE", "disable"),
+		RedisAddr:       getEnv("REDIS_ADDR", "localhost:6379"),
+		RedisPassword:   getEnv("REDIS_PASSWORD", ""),
+		RedisDB:         getEnvInt("REDIS_DB", 0),
+		JWTSecret:       getEnv("JWT_SECRET", "change-me-in-production"),
+		CheckoutSecret:  getEnv("CHECKOUT_SECRET", "change-me-checkout-secret"),
+		EncryptKey:      getEnv("ENCRYPT_KEY", "0123456789abcdef0123456789abcdef"),
+		CheckoutBaseURL: getEnv("CHECKOUT_BASE_URL", "http://localhost:5173"),
+		OrderExpireMins: getEnvInt("ORDER_EXPIRE_MINS", 15),
+	}
+}
+
+func (c *Config) DSN() string {
+	return fmt.Sprintf(
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s TimeZone=UTC",
+		c.DBHost, c.DBPort, c.DBUser, c.DBPassword, c.DBName, c.DBSSLMode,
+	)
+}
+
+func (c *Config) RedisOptions() (addr, password string, db int) {
+	return c.RedisAddr, c.RedisPassword, c.RedisDB
+}
+
+func getEnv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func getEnvInt(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		n, err := strconv.Atoi(v)
+		if err == nil {
+			return n
+		}
+	}
+	return fallback
+}
