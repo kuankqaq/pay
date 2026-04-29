@@ -28,17 +28,20 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/server cmd/server/main.go
 cd web && npm run build
 ```
 
-### 3. 上传并重启
+### 3. 上传 + 重启
 
 ```bash
+# 停止旧进程
+ssh -p 10086 root@103.233.252.172 "kill \$(lsof -t -i:8080) 2>/dev/null; sleep 1"
+
 # 上传后端
 scp -P 10086 bin/server root@103.233.252.172:/opt/pay/server
 
 # 上传前端
 scp -P 10086 -r web/dist/* root@103.233.252.172:/opt/pay/
 
-# 重启服务 (systemd 会自动加载 /opt/pay/.env)
-ssh -p 10086 root@103.233.252.172 "systemctl restart pay"
+# 启动服务 (godotenv 自动加载 /opt/pay/.env)
+ssh -p 10086 root@103.233.252.172 "cd /opt/pay && nohup ./server > /var/log/pay.log 2>&1 &"
 
 # 验证
 curl -s https://pay.kuank.top/health
@@ -47,29 +50,40 @@ curl -s https://pay.kuank.top/health
 ### 4. 一行部署（合并版）
 
 ```bash
+ssh -p 10086 root@103.233.252.172 "kill \$(lsof -t -i:8080) 2>/dev/null; sleep 1" && \
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/server cmd/server/main.go && \
 cd web && npm run build && cd .. && \
 scp -P 10086 bin/server root@103.233.252.172:/opt/pay/server && \
 scp -P 10086 -r web/dist/* root@103.233.252.172:/opt/pay/ && \
-ssh -p 10086 root@103.233.252.172 "systemctl restart pay" && \
+ssh -p 10086 root@103.233.252.172 "cd /opt/pay && nohup ./server > /var/log/pay.log 2>&1 &" && \
 curl -s https://pay.kuank.top/health
 ```
 
 ---
 
-## 服务管理
+## 其他操作
 
-服务器使用 systemd 管理后端进程：
+### 只更新后端
 
 ```bash
-systemctl restart pay   # 重启
-systemctl stop pay      # 停止
-systemctl start pay     # 启动
-systemctl status pay    # 查看状态
-journalctl -u pay -f    # 查看日志
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/server cmd/server/main.go && \
+ssh -p 10086 root@103.233.252.172 "kill \$(lsof -t -i:8080) 2>/dev/null; sleep 1" && \
+scp -P 10086 bin/server root@103.233.252.172:/opt/pay/server && \
+ssh -p 10086 root@103.233.252.172 "cd /opt/pay && nohup ./server > /var/log/pay.log 2>&1 &"
 ```
 
-服务配置文件：`/etc/systemd/system/pay.service`
+### 只更新前端
+
+```bash
+cd web && npm run build && \
+scp -P 10086 -r dist/* root@103.233.252.172:/opt/pay/
+```
+
+### 数据库迁移
+
+```bash
+ssh -p 10086 root@103.233.252.172 "/www/server/pgsql/bin/psql -h localhost -U CRazu -d crazu -f /opt/pay/migrations/000001_init.sql"
+```
 
 ---
 
@@ -77,7 +91,7 @@ journalctl -u pay -f    # 查看日志
 
 ```bash
 # 应用日志
-ssh -p 10086 root@103.233.252.172 "journalctl -u pay -n 50"
+ssh -p 10086 root@103.233.252.172 "tail -50 /var/log/pay.log"
 
 # Nginx 日志
 ssh -p 10086 root@103.233.252.172 "tail -50 /www/wwwlogs/pay.kuank.top.log"
@@ -114,9 +128,11 @@ location / {
 
 ```bash
 # 创建目录
-ssh -p 10086 root@103.233.252.172 "mkdir -p /opt/pay"
+ssh -p 10086 root@103.233.252.172 "mkdir -p /opt/pay /opt/pay/migrations"
 
-# 上传全部源文件
+# 编译并上传
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/server cmd/server/main.go
+cd web && npm run build && cd ..
 scp -P 10086 bin/server root@103.233.252.172:/opt/pay/
 scp -P 10086 -r web/dist/* root@103.233.252.172:/opt/pay/
 scp -P 10086 .env root@103.233.252.172:/opt/pay/
@@ -125,24 +141,6 @@ scp -P 10086 migrations/*.sql root@103.233.252.172:/opt/pay/migrations/
 # 执行数据库迁移
 ssh -p 10086 root@103.233.252.172 "/www/server/pgsql/bin/psql -h localhost -U CRazu -d crazu -f /opt/pay/migrations/000001_init.sql"
 
-# 创建 systemd 服务
-ssh -p 10086 root@103.233.252.172 'cat > /etc/systemd/system/pay.service << EOF
-[Unit]
-Description=Points Pay Server
-After=network.target
-
-[Service]
-Type=simple
-WorkingDirectory=/opt/pay
-EnvironmentFile=/opt/pay/.env
-ExecStart=/opt/pay/server
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
-systemctl enable pay
-systemctl start pay'
+# 启动服务 (godotenv 自动加载 .env)
+ssh -p 10086 root@103.233.252.172 "cd /opt/pay && nohup ./server > /var/log/pay.log 2>&1 &"
 ```
