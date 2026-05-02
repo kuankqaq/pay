@@ -9,21 +9,25 @@ import (
 )
 
 type Config struct {
-	ServerPort     int
-	DBHost         string
-	DBPort         int
-	DBUser         string
-	DBPassword     string
-	DBName         string
-	DBSSLMode      string
-	RedisAddr      string
-	RedisPassword  string
-	RedisDB        int
-	JWTSecret      string
-	CheckoutSecret string
-	EncryptKey     string // AES-256 key for encrypting notify_secret
+	ServerPort      int
+	DBHost          string
+	DBPort          int
+	DBUser          string
+	DBPassword      string
+	DBName          string
+	DBSSLMode       string
+	RedisAddr       string
+	RedisPassword   string
+	RedisDB         int
+	JWTSecret       string
+	CheckoutSecret  string
+	EncryptKey      string // AES-256 key for encrypting notify_secret
 	CheckoutBaseURL string
 	OrderExpireMins int
+	SSOIssuer       string
+	SSOClientID     string
+	SSORedirectURI  string
+	SSOScope        string
 }
 
 func Load() *Config {
@@ -45,6 +49,10 @@ func Load() *Config {
 		EncryptKey:      getEnv("ENCRYPT_KEY", "0123456789abcdef0123456789abcdef"),
 		CheckoutBaseURL: getEnv("CHECKOUT_BASE_URL", "http://localhost:5173"),
 		OrderExpireMins: getEnvInt("ORDER_EXPIRE_MINS", 15),
+		SSOIssuer:       getEnv("SSO_ISSUER", "http://localhost:6001"),
+		SSOClientID:     getEnv("SSO_CLIENT_ID", "points-pay"),
+		SSORedirectURI:  getEnv("SSO_REDIRECT_URI", "http://localhost:8080/api/v1/user/sso/callback"),
+		SSOScope:        getEnv("SSO_SCOPE", "openid profile email"),
 	}
 }
 

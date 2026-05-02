@@ -45,7 +45,13 @@ func main() {
 
 	h := service.NewHandler(db, redisClient, cfg.CheckoutSecret, cfg.CheckoutBaseURL, cfg.OrderExpireMins)
 	adminSvc := service.NewAdminService(db, cfg.JWTSecret, redisClient)
-	userSvc := service.NewUserService(db, redisClient)
+	userSvc := service.NewUserService(db, redisClient, service.UserSSOConfig{
+		Issuer:              cfg.SSOIssuer,
+		ClientID:            cfg.SSOClientID,
+		RedirectURI:         cfg.SSORedirectURI,
+		Scope:               cfg.SSOScope,
+		SuccessRedirectBase: cfg.CheckoutBaseURL,
+	})
 
 	notifyCtx, notifyCancel := context.WithCancel(context.Background())
 	defer notifyCancel()
@@ -109,6 +115,8 @@ func main() {
 			user.POST("/register", userSvc.HandleRegister)
 			user.POST("/login", userSvc.HandleLogin)
 			user.POST("/logout", userSvc.HandleLogout)
+			user.GET("/sso/login", userSvc.HandleSSOLogin)
+			user.GET("/sso/callback", userSvc.HandleSSOCallback)
 			user.Use(middleware.UserAuth(redisClient))
 			{
 				user.GET("/me", userSvc.HandleCurrentUser)
