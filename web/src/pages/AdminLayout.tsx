@@ -1,48 +1,64 @@
-import { useState, useEffect } from 'react'
-import { useNavigate, useLocation, Outlet } from 'react-router-dom'
-import { getCurrentUser, logout, AdminUser } from '../api/admin'
+import { useEffect, useState } from 'react'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { BarChart3, ClipboardList, FileClock, Landmark, LogOut, Settings2, ShieldCheck } from 'lucide-react'
+import { AdminUser, getCurrentUser, logout } from '../api/admin'
+import { Button, LoadingBlock } from '../components/ui'
+import { roleLabel } from '../lib/status'
 
 export default function AdminLayout() {
   const [user, setUser] = useState<AdminUser | null>(null)
   const navigate = useNavigate()
-  const location = useLocation()
 
   useEffect(() => {
     getCurrentUser().then(setUser).catch(() => navigate('/admin/login', { replace: true }))
   }, [navigate])
 
   const handleLogout = async () => {
-    try { await logout() } catch {}
-    navigate('/admin/login', { replace: true })
+    try {
+      await logout()
+    } finally {
+      navigate('/admin/login', { replace: true })
+    }
   }
 
-  if (!user) return <div className="page-loading">Loading...</div>
+  if (!user) {
+    return <LoadingBlock label="正在验证管理员身份..." />
+  }
 
-  const roleLabel = user.role === 'super_admin' ? '超级管理员' : user.role === 'operator' ? '运营人员' : '只读账号'
-  const active = (path: string) => location.pathname === path
+  const canOperate = user.role === 'super_admin' || user.role === 'operator'
+  const isSuperAdmin = user.role === 'super_admin'
 
   return (
-    <div className="admin-layout">
-      <aside className="sidebar">
-        <div className="sidebar-header"><h2>积分支付平台</h2></div>
-        <div className="sidebar-user"><strong>{user.username}</strong>{roleLabel}</div>
+    <div className="admin-shell">
+      <aside className="admin-sidebar">
+        <div className="sidebar-brand">
+          <div className="brand-mark">PP</div>
+          <div>
+            <strong>Points Pay</strong>
+            <span>运营控制台</span>
+          </div>
+        </div>
+        <div className="sidebar-user">
+          <ShieldCheck className="icon" />
+          <div>
+            <strong>{user.username}</strong>
+            <span>{roleLabel(user.role)}</span>
+          </div>
+        </div>
         <nav className="sidebar-nav">
-          <button className={`sidebar-link ${active('/admin') ? 'active' : ''}`} onClick={() => navigate('/admin')}>运营看板</button>
-          <button className={`sidebar-link ${active('/admin/orders') ? 'active' : ''}`} onClick={() => navigate('/admin/orders')}>订单查询</button>
-          {(user.role === 'super_admin' || user.role === 'operator') && (
-            <button className={`sidebar-link ${active('/admin/audit') ? 'active' : ''}`} onClick={() => navigate('/admin/audit')}>审计日志</button>
-          )}
-          {(user.role === 'super_admin' || user.role === 'operator') && (
-            <button className={`sidebar-link ${active('/admin/apps') ? 'active' : ''}`} onClick={() => navigate('/admin/apps')}>商户应用</button>
-          )}
-          {user.role === 'super_admin' && (
-            <button className={`sidebar-link ${active('/admin/adjust') ? 'active' : ''}`} onClick={() => navigate('/admin/adjust')}>手工调账</button>
-          )}
+          <NavLink to="/admin" end><BarChart3 className="icon" />运营看板</NavLink>
+          <NavLink to="/admin/orders"><ClipboardList className="icon" />订单查询</NavLink>
+          {canOperate && <NavLink to="/admin/audit"><FileClock className="icon" />审计日志</NavLink>}
+          {canOperate && <NavLink to="/admin/apps"><Landmark className="icon" />商户应用</NavLink>}
+          {isSuperAdmin && <NavLink to="/admin/adjust"><Settings2 className="icon" />手工调账</NavLink>}
         </nav>
-        <div className="sidebar-footer"><button className="sidebar-link" onClick={handleLogout}>退出登录</button></div>
+        <div className="sidebar-footer">
+          <Button tone="ghost" icon={LogOut} onClick={handleLogout}>退出登录</Button>
+        </div>
       </aside>
-      <main className="main-content"><Outlet /></main>
+      <main className="admin-main">
+        <Outlet />
+      </main>
     </div>
   )
 }
-

@@ -1,20 +1,9 @@
-const API_BASE = '/api/v1'
+import { ApiError, request } from './http'
 
-export interface ApiError {
-  code: number
-  message: string
-}
+export const POINTS_TYPES = ['points', 'credits'] as const
+export type PointsType = typeof POINTS_TYPES[number]
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const resp = await fetch(`${API_BASE}${url}`, {
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    ...options,
-  })
-  const data = await resp.json()
-  if (data.code !== 0) throw { code: data.code, message: data.message } as ApiError
-  return data.data as T
-}
+export type { ApiError }
 
 export interface UserProfile {
   id: number
@@ -71,7 +60,7 @@ export function getUserAccounts() {
   return request<UserAccountBalance[]>('/user/accounts')
 }
 
-export function createTransfer(payload: { to_user_id: string; points_type: string; amount: number; note?: string }) {
+export function createTransfer(payload: { to_user_id: string; points_type: PointsType; amount: number; note?: string }) {
   return request<{ transfer_no: string }>('/user/transfers', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -81,4 +70,3 @@ export function createTransfer(payload: { to_user_id: string; points_type: strin
 export function getTransfers(page = 1, size = 20) {
   return request<TransferListResult>(`/user/transfers?page=${page}&size=${size}`)
 }
-

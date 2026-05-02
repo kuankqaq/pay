@@ -1,10 +1,19 @@
 package service
 
 import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jmoiron/sqlx"
@@ -17,12 +26,35 @@ import (
 )
 
 type UserService struct {
-	DB  *sqlx.DB
-	RDB *redis.Client
+	DB        *sqlx.DB
+	RDB       *redis.Client
+	SSOConfig UserSSOConfig
+	HTTP      *http.Client
 }
 
-func NewUserService(db *sqlx.DB, rdb *redis.Client) *UserService {
-	return &UserService{DB: db, RDB: rdb}
+type UserSSOConfig struct {
+	Issuer              string
+	ClientID            string
+	RedirectURI         string
+	Scope               string
+	SuccessRedirectBase string
+}
+
+const (
+	ssoStateTTL    = 10 * time.Minute
+	ssoStateKeyFmt = "user:sso:state:%s"
+)
+
+func NewUserService(db *sqlx.DB, rdb *redis.Client, ssoConfig UserSSOConfig) *UserService {
+	if strings.TrimSpace(ssoConfig.Scope) == "" {
+		ssoConfig.Scope = "openid profile email"
+	}
+	return &UserService{
+		DB:        db,
+		RDB:       rdb,
+		SSOConfig: ssoConfig,
+		HTTP:      &http.Client{Timeout: 10 * time.Second},
+	}
 }
 
 func (s *UserService) HandleRegister(c *gin.Context) {
@@ -80,28 +112,109 @@ func (s *UserService) HandleLogin(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, model.APIResponse{Code: 9999, Message: "user disabled"})
 		return
 	}
-	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)) != nil {
+	if user.PasswordHash == nil || bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte(req.Password)) != nil {
 		c.JSON(http.StatusUnauthorized, model.APIResponse{Code: 9999, Message: "invalid credentials"})
 		return
 	}
-	sessionID, err := security.GenerateSessionID()
+	maxAge, err := s.setUserSession(c, &user)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to create session"})
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
 		return
 	}
-	if err := security.SaveUserSession(c.Request.Context(), s.RDB, sessionID, &security.UserSession{
-		UserID: user.ID, Username: user.Username,
-	}); err != nil {
-		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to save session"})
-		return
-	}
-
-	maxAge := int(security.SessionTTL.Seconds())
-	c.SetCookie(security.UserSessionCookie, sessionID, maxAge, "/", "", false, true)
-	c.SetSameSite(http.SameSiteLaxMode)
 	c.JSON(http.StatusOK, model.APIResponse{Code: 0, Message: "success", Data: gin.H{
 		"id": user.ID, "username": user.Username, "expires_in": maxAge,
 	}})
+}
+
+func (s *UserService) HandleSSOLogin(c *gin.Context) {
+	if strings.TrimSpace(s.SSOConfig.Issuer) == "" || strings.TrimSpace(s.SSOConfig.ClientID) == "" || strings.TrimSpace(s.SSOConfig.RedirectURI) == "" {
+		c.JSON(http.StatusServiceUnavailable, model.APIResponse{Code: 9999, Message: "sso is not configured"})
+		return
+	}
+
+	state, err := randomBase64URL(32)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to create sso state"})
+		return
+	}
+	verifier, err := randomBase64URL(32)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to create pkce verifier"})
+		return
+	}
+
+	if err := s.RDB.Set(c.Request.Context(), fmt.Sprintf(ssoStateKeyFmt, state), verifier, ssoStateTTL).Err(); err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to save sso state"})
+		return
+	}
+
+	authURL, err := s.authorizeURL(state, verifier)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
+	c.Redirect(http.StatusFound, authURL)
+}
+
+func (s *UserService) HandleSSOCallback(c *gin.Context) {
+	if errDesc := strings.TrimSpace(c.Query("error_description")); errDesc != "" {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError(errDesc))
+		return
+	}
+	if errCode := strings.TrimSpace(c.Query("error")); errCode != "" {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError(errCode))
+		return
+	}
+
+	state := strings.TrimSpace(c.Query("state"))
+	code := strings.TrimSpace(c.Query("code"))
+	if state == "" || code == "" {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError("missing sso callback params"))
+		return
+	}
+
+	stateKey := fmt.Sprintf(ssoStateKeyFmt, state)
+	verifier, err := s.RDB.Get(c.Request.Context(), stateKey).Result()
+	if err != nil || verifier == "" {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError("invalid or expired sso state"))
+		return
+	}
+	_ = s.RDB.Del(c.Request.Context(), stateKey).Err()
+
+	token, err := s.exchangeCode(c.Request.Context(), code, verifier)
+	if err != nil {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError("failed to exchange sso token"))
+		return
+	}
+	info, err := s.fetchUserInfo(c.Request.Context(), token.AccessToken)
+	if err != nil {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError("failed to fetch sso userinfo"))
+		return
+	}
+	email := normalizeEmail(info.Email)
+	if email == "" {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError("sso userinfo missing email"))
+		return
+	}
+	if info.EmailVerified != nil && !*info.EmailVerified {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError("sso email is not verified"))
+		return
+	}
+
+	user, err := s.findOrCreateUserByEmail(email)
+	if err != nil {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError("failed to login sso user"))
+		return
+	}
+	if user.Status != 1 {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError("user disabled"))
+		return
+	}
+	if _, err := s.setUserSession(c, user); err != nil {
+		c.Redirect(http.StatusFound, s.loginRedirectWithError("failed to create user session"))
+		return
+	}
+	c.Redirect(http.StatusFound, s.successRedirectURL())
 }
 
 func (s *UserService) HandleLogout(c *gin.Context) {
@@ -151,7 +264,8 @@ func (s *UserService) HandleTransfer(c *gin.Context) {
 		return
 	}
 	toUser := strings.TrimSpace(req.ToUserID)
-	if toUser == "" || req.PointsType == "" || req.Amount <= 0 {
+	req.PointsType = model.NormalizePointsType(req.PointsType)
+	if toUser == "" || !model.IsAllowedPointsType(req.PointsType) || req.Amount <= 0 {
 		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "invalid transfer params"})
 		return
 	}
@@ -308,6 +422,188 @@ func (s *UserService) HandleTransferList(c *gin.Context) {
 	c.JSON(http.StatusOK, model.APIResponse{Code: 0, Message: "success", Data: gin.H{
 		"total": total, "page": page, "size": size, "records": records,
 	}})
+}
+
+type ssoTokenResponse struct {
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+	IDToken     string `json:"id_token"`
+	ExpiresIn   int    `json:"expires_in"`
+}
+
+type ssoUserInfo struct {
+	Subject       string `json:"sub"`
+	Email         string `json:"email"`
+	EmailVerified *bool  `json:"email_verified"`
+	Name          string `json:"name"`
+}
+
+func (s *UserService) authorizeURL(state, verifier string) (string, error) {
+	base, err := url.Parse(strings.TrimRight(s.SSOConfig.Issuer, "/") + "/authorize")
+	if err != nil {
+		return "", err
+	}
+	query := base.Query()
+	query.Set("client_id", s.SSOConfig.ClientID)
+	query.Set("redirect_uri", s.SSOConfig.RedirectURI)
+	query.Set("response_type", "code")
+	query.Set("scope", s.SSOConfig.Scope)
+	query.Set("state", state)
+	query.Set("code_challenge", codeChallenge(verifier))
+	query.Set("code_challenge_method", "S256")
+	base.RawQuery = query.Encode()
+	return base.String(), nil
+}
+
+func (s *UserService) exchangeCode(ctx context.Context, code, verifier string) (*ssoTokenResponse, error) {
+	payload := map[string]string{
+		"grant_type":    "authorization_code",
+		"code":          code,
+		"client_id":     s.SSOConfig.ClientID,
+		"redirect_uri":  s.SSOConfig.RedirectURI,
+		"code_verifier": verifier,
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.SSOConfig.Issuer, "/")+"/token", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("content-type", "application/json")
+	res, err := s.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
+		return nil, fmt.Errorf("sso token endpoint returned %d", res.StatusCode)
+	}
+	var token ssoTokenResponse
+	if err := json.NewDecoder(res.Body).Decode(&token); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(token.AccessToken) == "" {
+		return nil, fmt.Errorf("sso token response missing access_token")
+	}
+	return &token, nil
+}
+
+func (s *UserService) fetchUserInfo(ctx context.Context, accessToken string) (*ssoUserInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.SSOConfig.Issuer, "/")+"/userinfo", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("authorization", "Bearer "+accessToken)
+	res, err := s.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
+		return nil, fmt.Errorf("sso userinfo endpoint returned %d", res.StatusCode)
+	}
+	var info ssoUserInfo
+	if err := json.NewDecoder(res.Body).Decode(&info); err != nil {
+		return nil, err
+	}
+	return &info, nil
+}
+
+func (s *UserService) findOrCreateUserByEmail(email string) (*model.UserAccount, error) {
+	var user model.UserAccount
+	err := s.DB.Get(&user, `SELECT * FROM user_accounts WHERE email = $1`, email)
+	if err == nil {
+		return &user, nil
+	}
+	if err != sql.ErrNoRows {
+		return nil, err
+	}
+
+	err = s.DB.Get(&user, `SELECT * FROM user_accounts WHERE username = $1`, email)
+	if err == nil {
+		if user.Email == nil || normalizeEmail(*user.Email) != email {
+			if _, updateErr := s.DB.Exec(`UPDATE user_accounts SET email = $1, updated_at = now() WHERE id = $2`, email, user.ID); updateErr != nil {
+				return nil, updateErr
+			}
+			user.Email = &email
+		}
+		return &user, nil
+	}
+	if err != sql.ErrNoRows {
+		return nil, err
+	}
+
+	err = s.DB.Get(&user, `
+		INSERT INTO user_accounts (username, email, password_hash, status)
+		VALUES ($1, $2, NULL, 1)
+		RETURNING *
+	`, email, email)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (s *UserService) setUserSession(c *gin.Context, user *model.UserAccount) (int, error) {
+	sessionID, err := security.GenerateSessionID()
+	if err != nil {
+		return 0, fmt.Errorf("failed to create session")
+	}
+	if err := security.SaveUserSession(c.Request.Context(), s.RDB, sessionID, &security.UserSession{
+		UserID: user.ID, Username: user.Username,
+	}); err != nil {
+		return 0, fmt.Errorf("failed to save session")
+	}
+
+	maxAge := int(security.SessionTTL.Seconds())
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(security.UserSessionCookie, sessionID, maxAge, "/", "", false, true)
+	return maxAge, nil
+}
+
+func (s *UserService) successRedirectURL() string {
+	base := strings.TrimRight(strings.TrimSpace(s.SSOConfig.SuccessRedirectBase), "/")
+	if base == "" {
+		return "/user/dashboard"
+	}
+	return base + "/user/dashboard"
+}
+
+func (s *UserService) loginRedirectWithError(message string) string {
+	base := strings.TrimRight(strings.TrimSpace(s.SSOConfig.SuccessRedirectBase), "/")
+	path := "/user/login"
+	if base != "" {
+		path = base + path
+	}
+	u, err := url.Parse(path)
+	if err != nil {
+		return path
+	}
+	query := u.Query()
+	query.Set("error", message)
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+func normalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+func randomBase64URL(byteLen int) (string, error) {
+	buf := make([]byte, byteLen)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+func codeChallenge(verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 func generateTransferNo(tx *sqlx.Tx) (string, error) {

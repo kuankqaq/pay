@@ -247,7 +247,7 @@ async function createOrder() {
     app_id: appId,
     merchant_order_no: `M${Date.now()}`,
     user_id: "user_1001",
-    points_type: "gold",
+    points_type: "points",
     amount: 500,
     subject: "会员续费",
     return_url: "https://merchant.example.com/pay/return",
@@ -328,7 +328,7 @@ curl -X POST "https://pay.kuank.top/api/v1/orders" \
     "app_id":"<app_id>",
     "merchant_order_no":"M202604300001",
     "user_id":"user_1001",
-    "points_type":"gold",
+    "points_type":"points",
     "amount":500,
     "subject":"会员续费",
     "idempotency_key":"ik_202604300001"

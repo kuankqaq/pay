@@ -62,7 +62,7 @@
 | app_id | string | 是 | 商户应用 ID |
 | merchant_order_no | string | 是 | 业务侧订单号（同 app 下唯一） |
 | user_id | string | 是 | 用户标识 |
-| points_type | string | 是 | 积分类型，如 `gold` |
+| points_type | string | 是 | 积分类型，仅允许 `points` / `credits` |
 | amount | int64 | 是 | 支付积分数量（正整数） |
 | subject | string | 是 | 订单标题 |
 | body | string | 否 | 订单描述 |
@@ -79,7 +79,7 @@
   "app_id": "app_demo_001",
   "merchant_order_no": "M202604300001",
   "user_id": "user_1001",
-  "points_type": "gold",
+  "points_type": "points",
   "amount": 500,
   "subject": "会员续费",
   "body": "月度会员",
@@ -100,7 +100,7 @@
     "merchant_order_no": "M202604300001",
     "status": "pending",
     "amount": 500,
-    "points_type": "gold",
+    "points_type": "points",
     "mode": "direct",
     "subject": "会员续费",
     "checkout_url": "https://pay.kuank.top/checkout?token=...",
@@ -229,7 +229,7 @@
 ```json
 {
   "to_user_id": "bob",
-  "points_type": "gold",
+  "points_type": "points",
   "amount": 100,
   "note": "gift"
 }

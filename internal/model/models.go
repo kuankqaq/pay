@@ -2,8 +2,27 @@ package model
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
+
+const (
+	PointsTypePoints  = "points"
+	PointsTypeCredits = "credits"
+)
+
+func IsAllowedPointsType(pointsType string) bool {
+	switch strings.TrimSpace(pointsType) {
+	case PointsTypePoints, PointsTypeCredits:
+		return true
+	default:
+		return false
+	}
+}
+
+func NormalizePointsType(pointsType string) string {
+	return strings.TrimSpace(pointsType)
+}
 
 // --- Merchant App ---
 
@@ -45,28 +64,28 @@ type PointsAccountResponse struct {
 // --- Points Order ---
 
 type PointsOrder struct {
-	ID               int64           `db:"id" json:"id"`
-	OrderNo          string          `db:"order_no" json:"order_no"`
-	MerchantOrderNo  string          `db:"merchant_order_no" json:"merchant_order_no"`
-	AppID            string          `db:"app_id" json:"app_id"`
-	UserID           string          `db:"user_id" json:"user_id"`
-	PointsType       string          `db:"points_type" json:"points_type"`
-	Amount           int64           `db:"amount" json:"amount"`
-	Subject          string          `db:"subject" json:"subject"`
-	Body             *string         `db:"body" json:"body"`
-	ReturnURL        *string         `db:"return_url" json:"return_url"`
-	Metadata         json.RawMessage `db:"metadata" json:"metadata"`
-	Mode             string          `db:"mode" json:"mode"`
-	Status           string          `db:"status" json:"status"`
-	NotifyURL        *string         `db:"notify_url" json:"notify_url"`
-	NotifyStatus     string          `db:"notify_status" json:"notify_status"`
-	NotifyCount      int             `db:"notify_count" json:"notify_count"`
-	NotifyNextAt     *time.Time      `db:"notify_next_at" json:"notify_next_at"`
-	PaidAt           *time.Time      `db:"paid_at" json:"paid_at"`
-	CancelledAt      *time.Time      `db:"cancelled_at" json:"cancelled_at"`
-	ExpiredAt        time.Time       `db:"expired_at" json:"expired_at"`
-	CreatedAt        time.Time       `db:"created_at" json:"created_at"`
-	UpdatedAt        time.Time       `db:"updated_at" json:"updated_at"`
+	ID              int64           `db:"id" json:"id"`
+	OrderNo         string          `db:"order_no" json:"order_no"`
+	MerchantOrderNo string          `db:"merchant_order_no" json:"merchant_order_no"`
+	AppID           string          `db:"app_id" json:"app_id"`
+	UserID          string          `db:"user_id" json:"user_id"`
+	PointsType      string          `db:"points_type" json:"points_type"`
+	Amount          int64           `db:"amount" json:"amount"`
+	Subject         string          `db:"subject" json:"subject"`
+	Body            *string         `db:"body" json:"body"`
+	ReturnURL       *string         `db:"return_url" json:"return_url"`
+	Metadata        json.RawMessage `db:"metadata" json:"metadata"`
+	Mode            string          `db:"mode" json:"mode"`
+	Status          string          `db:"status" json:"status"`
+	NotifyURL       *string         `db:"notify_url" json:"notify_url"`
+	NotifyStatus    string          `db:"notify_status" json:"notify_status"`
+	NotifyCount     int             `db:"notify_count" json:"notify_count"`
+	NotifyNextAt    *time.Time      `db:"notify_next_at" json:"notify_next_at"`
+	PaidAt          *time.Time      `db:"paid_at" json:"paid_at"`
+	CancelledAt     *time.Time      `db:"cancelled_at" json:"cancelled_at"`
+	ExpiredAt       time.Time       `db:"expired_at" json:"expired_at"`
+	CreatedAt       time.Time       `db:"created_at" json:"created_at"`
+	UpdatedAt       time.Time       `db:"updated_at" json:"updated_at"`
 }
 
 type PointsOrderResponse struct {
@@ -129,12 +148,12 @@ type PointsRefund struct {
 }
 
 type RefundResponse struct {
-	RefundNo       string  `json:"refund_no"`
-	OrderNo        string  `json:"order_no"`
-	OriginalAmount int64   `json:"original_amount"`
-	RefundAmount   int64   `json:"refund_amount"`
-	Reason         *string `json:"reason,omitempty"`
-	Status         string  `json:"status"`
+	RefundNo       string    `json:"refund_no"`
+	OrderNo        string    `json:"order_no"`
+	OriginalAmount int64     `json:"original_amount"`
+	RefundAmount   int64     `json:"refund_amount"`
+	Reason         *string   `json:"reason,omitempty"`
+	Status         string    `json:"status"`
 	CreatedAt      time.Time `json:"created_at"`
 }
 
@@ -210,7 +229,8 @@ type AdminUser struct {
 type UserAccount struct {
 	ID           int64     `db:"id" json:"id"`
 	Username     string    `db:"username" json:"username"`
-	PasswordHash string    `db:"password_hash" json:"-"`
+	Email        *string   `db:"email" json:"email,omitempty"`
+	PasswordHash *string   `db:"password_hash" json:"-"`
 	Status       int       `db:"status" json:"status"`
 	CreatedAt    time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
@@ -343,13 +363,13 @@ type UserTransferRequest struct {
 }
 
 type UserTransferRecord struct {
-	TransferNo string    `json:"transfer_no"`
-	Direction  string    `json:"direction"`
-	Counterparty string  `json:"counterparty"`
-	PointsType string    `json:"points_type"`
-	Amount     int64     `json:"amount"`
-	Note       *string   `json:"note,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+	TransferNo   string    `json:"transfer_no"`
+	Direction    string    `json:"direction"`
+	Counterparty string    `json:"counterparty"`
+	PointsType   string    `json:"points_type"`
+	Amount       int64     `json:"amount"`
+	Note         *string   `json:"note,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type PaginatedLedgerResponse struct {

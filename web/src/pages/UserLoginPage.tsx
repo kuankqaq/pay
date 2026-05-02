@@ -1,48 +1,31 @@
-import { FormEvent, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { userLogin } from '../api/user'
+import { useMemo } from 'react'
+import { LogIn, ShieldCheck } from 'lucide-react'
+import { AuthShell, Button, ErrorNotice } from '../components/ui'
 
 export default function UserLoginPage() {
-  const navigate = useNavigate()
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const error = useMemo(() => new URLSearchParams(window.location.search).get('error') || '', [])
 
-  const onSubmit = async (e: FormEvent) => {
-    e.preventDefault()
-    setError('')
-    setLoading(true)
-    try {
-      await userLogin(username.trim(), password)
-      navigate('/user/dashboard', { replace: true })
-    } catch (err: any) {
-      setError(err?.message || '登录失败，请重试')
-    } finally {
-      setLoading(false)
-    }
+  const startSsoLogin = () => {
+    window.location.assign('/api/v1/user/sso/login')
   }
 
   return (
-    <div className="login-page user-theme">
-      <div className="login-card">
-        <h1 className="login-title">用户中心登录</h1>
-        <p className="login-subtitle">查看积分余额与发起用户转账</p>
-        {error && <div className="login-error">{error}</div>}
-        <form onSubmit={onSubmit}>
-          <div className="form-group">
-            <label>用户名</label>
-            <input className="form-input" value={username} onChange={e => setUsername(e.target.value)} />
-          </div>
-          <div className="form-group">
-            <label>密码</label>
-            <input className="form-input" type="password" value={password} onChange={e => setPassword(e.target.value)} />
-          </div>
-          <button className="btn btn-primary" disabled={loading} type="submit">{loading ? '登录中...' : '登录'}</button>
-        </form>
-        <p className="switch-text">还没有账号？<Link to="/user/register">立即注册</Link></p>
+    <AuthShell
+      eyebrow="User Center"
+      title="积分账户登录"
+      description="通过内部 SSO 确认邮箱后进入积分账户，首次登录会自动创建本地账户。"
+      footer={<span>登录态仅用于 Points Pay，不会退出其他业务系统。</span>}
+    >
+      {error && <ErrorNotice message={error} />}
+      <div className="auth-form">
+        <div className="sso-assurance">
+          <ShieldCheck className="icon" />
+          <span>使用 SSO 已验证邮箱匹配本地用户。</span>
+        </div>
+        <Button tone="primary" icon={LogIn} type="button" onClick={startSsoLogin}>
+          通过 SSO 登录
+        </Button>
       </div>
-    </div>
+    </AuthShell>
   )
 }
-

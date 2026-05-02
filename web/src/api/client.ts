@@ -1,4 +1,6 @@
-const API_BASE = '/api/v1'
+import { ApiError, request } from './http'
+
+export type { ApiError }
 
 export interface CheckoutPageData {
   order_no: string
@@ -20,23 +22,6 @@ export interface PaymentConfirmResult {
   paid_at: string
   return_sign?: string
   return_ts?: number
-}
-
-export interface ApiError {
-  code: number
-  message: string
-}
-
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const resp = await fetch(`${API_BASE}${url}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  })
-  const data = await resp.json()
-  if (data.code !== 0) {
-    throw { code: data.code, message: data.message } as ApiError
-  }
-  return data.data as T
 }
 
 export function getCheckoutPage(token: string): Promise<CheckoutPageData> {
