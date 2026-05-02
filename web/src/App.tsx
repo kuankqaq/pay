@@ -1,18 +1,16 @@
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import CheckoutPage from './pages/CheckoutPage'
-import LoginPage from './pages/LoginPage'
 import AdminLayout from './pages/AdminLayout'
-import DashboardPage from './pages/DashboardPage'
-import OrdersPage from './pages/OrdersPage'
 import AuditLogPage from './pages/AuditLogPage'
+import CheckoutPage from './pages/CheckoutPage'
+import DashboardPage from './pages/DashboardPage'
+import LoginPage from './pages/LoginPage'
 import ManualAdjustPage from './pages/ManualAdjustPage'
 import MerchantAppsPage from './pages/MerchantAppsPage'
-import UserLoginPage from './pages/UserLoginPage'
-import UserRegisterPage from './pages/UserRegisterPage'
-import UserLayout from './pages/UserLayout'
+import OrdersPage from './pages/OrdersPage'
 import UserDashboardPage from './pages/UserDashboardPage'
+import UserLayout from './pages/UserLayout'
+import UserLoginPage from './pages/UserLoginPage'
 import UserTransfersPage from './pages/UserTransfersPage'
-import './admin.css'
 
 function AdminLoginEntry() {
   const navigate = useNavigate()
@@ -35,7 +33,7 @@ export default function App() {
         </Route>
 
         <Route path="/user/login" element={<UserLoginPage />} />
-        <Route path="/user/register" element={<UserRegisterPage />} />
+        <Route path="/user/register" element={<Navigate to="/user/login" replace />} />
         <Route path="/user" element={<UserLayout />}>
           <Route path="dashboard" element={<UserDashboardPage />} />
           <Route path="transfers" element={<UserTransfersPage />} />

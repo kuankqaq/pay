@@ -1,5 +1,10 @@
-import { useState, useEffect } from 'react'
-import { getAuditLog, AuditLogRecord } from '../api/admin'
+import { FormEvent, useEffect, useState } from 'react'
+import { Search } from 'lucide-react'
+import { AuditLogRecord, getAuditLog } from '../api/admin'
+import { Button, EmptyState, ErrorNotice, Field, PageHeader, Pagination, Panel, StatusBadge } from '../components/ui'
+import { formatDateTime, prettyJson } from '../lib/format'
+
+const PAGE_SIZE = 20
 
 export default function AuditLogPage() {
   const [logs, setLogs] = useState<AuditLogRecord[]>([])
@@ -9,16 +14,16 @@ export default function AuditLogPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const loadLogs = async (p: number) => {
+  const loadLogs = async (nextPage: number) => {
     setLoading(true)
     setError('')
     try {
-      const result = await getAuditLog({ ...filters, page: p, size: 20 })
+      const result = await getAuditLog({ ...filters, page: nextPage, size: PAGE_SIZE })
       setLogs(result.records || [])
       setTotal(result.total || 0)
-      setPage(result.page || p)
-    } catch (err: any) {
-      setError(err?.message || '加载失败')
+      setPage(result.page || nextPage)
+    } catch (err) {
+      setError((err as { message?: string })?.message || '加载审计日志失败')
     } finally {
       setLoading(false)
     }
@@ -28,114 +33,72 @@ export default function AuditLogPage() {
     loadLogs(1)
   }, [])
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault()
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
     loadLogs(1)
   }
 
-  const totalPages = Math.ceil(total / 20)
-
-  const renderJSON = (raw?: string | null) => {
-    if (!raw) return '-'
-    try {
-      const obj = JSON.parse(raw)
-      return <pre style={{ fontSize: 12, margin: 0, whiteSpace: 'pre-wrap' }}>{JSON.stringify(obj, null, 2)}</pre>
-    } catch {
-      return raw
-    }
-  }
-
   return (
-    <div>
-      <div className="page-header">
-        <h1>审计日志</h1>
-        <p>管理员操作记录</p>
-      </div>
-
-      <div className="card">
-        <form className="filter-bar" onSubmit={handleSearch}>
-          <div className="form-group">
-            <label>目标类型</label>
-            <select
-              className="form-input"
-              value={filters.target_type}
-              onChange={e => setFilters({ ...filters, target_type: e.target.value })}
-            >
-              <option value="">全部</option>
+    <>
+      <PageHeader title="审计日志" description="追踪管理员操作、目标对象和变更内容" />
+      <Panel>
+        <form className="filter-grid" onSubmit={submit}>
+          <Field label="目标类型">
+            <select value={filters.target_type} onChange={event => setFilters({ ...filters, target_type: event.target.value })}>
+              <option value="">全部类型</option>
               <option value="account">账户</option>
               <option value="order">订单</option>
+              <option value="app">商户应用</option>
             </select>
-          </div>
-          <div className="form-group">
-            <label>目标ID</label>
-            <input
-              className="form-input"
-              value={filters.target_id}
-              onChange={e => setFilters({ ...filters, target_id: e.target.value })}
-              placeholder="target_id"
-            />
-          </div>
-          <button className="btn btn-primary" type="submit" disabled={loading}>
-            {loading ? '查询中...' : '查询'}
-          </button>
+          </Field>
+          <Field label="目标 ID">
+            <input value={filters.target_id} onChange={event => setFilters({ ...filters, target_id: event.target.value })} placeholder="target_id" />
+          </Field>
+          <Button tone="primary" icon={Search} loading={loading} type="submit">查询</Button>
         </form>
-      </div>
+      </Panel>
 
-      {error && <div className="login-error">{error}</div>}
+      {error && <ErrorNotice message={error} />}
 
-      <div className="card">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>管理员ID</th>
-                <th>操作</th>
-                <th>目标类型</th>
-                <th>目标ID</th>
-                <th>旧值</th>
-                <th>新值</th>
-                <th>IP</th>
-                <th>时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.length === 0 && !loading && (
+      <Panel>
+        {logs.length === 0 && !loading ? (
+          <EmptyState description="没有匹配的审计记录。" />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: 32, color: '#a0aec0' }}>
-                    暂无数据
-                  </td>
+                  <th>ID</th>
+                  <th>管理员</th>
+                  <th>操作</th>
+                  <th>目标类型</th>
+                  <th>目标 ID</th>
+                  <th>旧值</th>
+                  <th>新值</th>
+                  <th>IP</th>
+                  <th>时间</th>
                 </tr>
-              )}
-              {logs.map(l => (
-                <tr key={l.id}>
-                  <td>{l.id}</td>
-                  <td>{l.admin_id}</td>
-                  <td>
-                    <span className="status-badge status-pending">{l.action}</span>
-                  </td>
-                  <td>{l.target_type}</td>
-                  <td>{l.target_id}</td>
-                  <td style={{ maxWidth: 180 }}>{renderJSON(l.old_value)}</td>
-                  <td style={{ maxWidth: 180 }}>{renderJSON(l.new_value)}</td>
-                  <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{l.ip_address}</td>
-                  <td style={{ fontSize: 13, color: '#718096' }}>
-                    {new Date(l.created_at).toLocaleString('zh-CN')}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {totalPages > 1 && (
-          <div className="pagination">
-            <button disabled={page <= 1} onClick={() => loadLogs(page - 1)}>上一页</button>
-            <span>第 {page} / {totalPages} 页（共 {total} 条）</span>
-            <button disabled={page >= totalPages} onClick={() => loadLogs(page + 1)}>下一页</button>
+              </thead>
+              <tbody>
+                {logs.map(log => (
+                  <tr key={log.id}>
+                    <td>{log.id}</td>
+                    <td>{log.admin_id}</td>
+                    <td><StatusBadge label={log.action} tone="info" /></td>
+                    <td>{log.target_type}</td>
+                    <td>{log.target_id}</td>
+                    <td><pre className="cell-pre">{prettyJson(log.old_value)}</pre></td>
+                    <td><pre className="cell-pre">{prettyJson(log.new_value)}</pre></td>
+                    <td className="mono">{log.ip_address}</td>
+                    <td>{formatDateTime(log.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
-      </div>
-    </div>
+        {total > PAGE_SIZE && <Pagination page={page} total={total} size={PAGE_SIZE} onPageChange={loadLogs} />}
+      </Panel>
+    </>
   )
 }

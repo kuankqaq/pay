@@ -1,4 +1,6 @@
 import { useMemo } from 'react'
+import { LogIn, ShieldCheck } from 'lucide-react'
+import { AuthShell, Button, ErrorNotice } from '../components/ui'
 
 export default function UserLoginPage() {
   const error = useMemo(() => new URLSearchParams(window.location.search).get('error') || '', [])
@@ -8,16 +10,22 @@ export default function UserLoginPage() {
   }
 
   return (
-    <div className="login-page user-theme">
-      <div className="login-card">
-        <h1 className="login-title">Points account login</h1>
-        <p className="login-subtitle">Use internal SSO to confirm your email and enter the points account.</p>
-        {error && <div className="login-error">{error}</div>}
-        <div className="form-group">
-          <button className="btn btn-primary" type="button" onClick={startSsoLogin}>Login with SSO</button>
+    <AuthShell
+      eyebrow="User Center"
+      title="积分账户登录"
+      description="通过内部 SSO 确认邮箱后进入积分账户，首次登录会自动创建本地账户。"
+      footer={<span>登录态仅用于 Points Pay，不会退出其他业务系统。</span>}
+    >
+      {error && <ErrorNotice message={error} />}
+      <div className="auth-form">
+        <div className="sso-assurance">
+          <ShieldCheck className="icon" />
+          <span>使用 SSO 已验证邮箱匹配本地用户。</span>
         </div>
-        <p className="switch-text">This only creates a Points Pay session and does not sign you out of SSO.</p>
+        <Button tone="primary" icon={LogIn} type="button" onClick={startSsoLogin}>
+          通过 SSO 登录
+        </Button>
       </div>
-    </div>
+    </AuthShell>
   )
 }

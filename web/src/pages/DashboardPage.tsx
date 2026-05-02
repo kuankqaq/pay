@@ -1,17 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, Clock3, Landmark, LucideIcon, ReceiptText, UsersRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { getDashboard, DashboardStats } from '../api/admin'
-
-const statusMap: Record<string, { label: string; cls: string }> = {
-  pending:    { label: '待支付', cls: 'status-pending' },
-  paid:       { label: '已支付', cls: 'status-paid' },
-  expired:    { label: '已过期', cls: 'status-expired' },
-  cancelled:  { label: '已取消', cls: 'status-cancelled' },
-  capturing:  { label: '担保中', cls: 'status-pending' },
-  captured:   { label: '已结算', cls: 'status-paid' },
-  refunded:   { label: '已退款', cls: 'status-cancelled' },
-  part_refund:{ label: '部分退款', cls: 'status-pending' },
-}
+import { DashboardStats, getDashboard } from '../api/admin'
+import { Button, EmptyState, ErrorNotice, LoadingBlock, PageHeader, Panel, StatusBadge } from '../components/ui'
+import { formatDateTime, formatPoints } from '../lib/format'
+import { paymentModeLabel, statusMeta } from '../lib/status'
 
 export default function DashboardPage() {
   const navigate = useNavigate()
@@ -22,124 +15,82 @@ export default function DashboardPage() {
   useEffect(() => {
     getDashboard()
       .then(setStats)
-      .catch(err => setError(err?.message || '加载失败'))
+      .catch(err => setError((err as { message?: string })?.message || '加载运营看板失败'))
       .finally(() => setLoading(false))
   }, [])
 
-  if (loading) {
-    return (
-      <div>
-        <div className="page-header">
-          <h1>管理后台首页</h1>
-        </div>
-        <p style={{ color: '#718096' }}>加载中...</p>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div>
-        <div className="page-header">
-          <h1>管理后台首页</h1>
-        </div>
-        <div className="login-error">{error}</div>
-      </div>
-    )
-  }
-
-  const s = stats!
+  if (loading) return <LoadingBlock label="正在加载运营看板..." />
+  if (error) return <ErrorNotice message={error} />
+  if (!stats) return <EmptyState title="暂无看板数据" />
 
   return (
-    <div>
-      <div className="page-header">
-        <h1>管理后台首页</h1>
-        <p>积分支付系统运行概览</p>
+    <>
+      <PageHeader title="运营看板" description="积分支付系统的交易、订单和账户概览" />
+      <div className="metric-grid">
+        <Metric title="今日订单" value={formatPoints(stats.today_orders)} icon={ReceiptText} />
+        <Metric title="今日交易额" value={formatPoints(stats.today_revenue)} icon={Landmark} />
+        <Metric title="待处理订单" value={formatPoints(stats.pending_orders)} icon={Clock3} alert={stats.pending_orders > 0} />
+        <Metric title="积分账户" value={formatPoints(stats.total_accounts)} icon={UsersRound} />
       </div>
 
-      <div className="stat-grid">
-        <div className="stat-card">
-          <h3>今日订单</h3>
-          <div className="stat-value">{s.today_orders.toLocaleString()}</div>
-        </div>
-        <div className="stat-card">
-          <h3>今日交易额</h3>
-          <div className="stat-value">{s.today_revenue.toLocaleString()}</div>
-        </div>
-        <div className="stat-card">
-          <h3>待处理订单</h3>
-          <div className="stat-value" style={{ color: s.pending_orders > 0 ? '#e53e3e' : '#22543d' }}>
-            {s.pending_orders.toLocaleString()}
-          </div>
-        </div>
-        <div className="stat-card">
-          <h3>积分账户数</h3>
-          <div className="stat-value">{s.total_accounts.toLocaleString()}</div>
-        </div>
-      </div>
-
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <h3 style={{ margin: 0 }}>最近订单</h3>
-          <button className="btn btn-primary" style={{ width: 'auto', padding: '6px 16px', fontSize: 13 }}
-            onClick={() => navigate('/admin/orders')}>
-            查看全部
-          </button>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>订单号</th>
-                <th>商户订单号</th>
-                <th>状态</th>
-                <th>金额</th>
-                <th>积分类型</th>
-                <th>模式</th>
-                <th>创建时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.recent_orders.length === 0 && (
+      <Panel
+        title="最近订单"
+        description="最新支付订单和状态流转"
+        action={<Button icon={ArrowRight} onClick={() => navigate('/admin/orders')}>查看全部</Button>}
+      >
+        {stats.recent_orders.length === 0 ? (
+          <EmptyState description="当前还没有订单记录。" />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: 32, color: '#a0aec0' }}>
-                    暂无数据
-                  </td>
+                  <th>订单号</th>
+                  <th>商户订单号</th>
+                  <th>状态</th>
+                  <th>积分</th>
+                  <th>类型</th>
+                  <th>模式</th>
+                  <th>创建时间</th>
                 </tr>
-              )}
-              {s.recent_orders.map(o => (
-                <tr key={o.order_no} style={{ cursor: 'pointer' }}
-                  onClick={() => navigate('/admin/orders')}>
-                  <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{o.order_no}</td>
-                  <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{o.merchant_order_no}</td>
-                  <td>
-                    <span className={`status-badge ${statusMap[o.status]?.cls || ''}`}>
-                      {statusMap[o.status]?.label || o.status}
-                    </span>
-                  </td>
-                  <td>{o.amount.toLocaleString()}</td>
-                  <td>{o.points_type}</td>
-                  <td>{o.mode === 'direct' ? '直付' : '担保'}</td>
-                  <td style={{ fontSize: 13, color: '#718096' }}>
-                    {new Date(o.created_at).toLocaleString('zh-CN')}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              </thead>
+              <tbody>
+                {stats.recent_orders.map(order => {
+                  const status = statusMeta(order.status)
+                  return (
+                    <tr key={order.order_no} className="clickable-row" onClick={() => navigate('/admin/orders')}>
+                      <td className="mono">{order.order_no}</td>
+                      <td className="mono">{order.merchant_order_no}</td>
+                      <td><StatusBadge label={status.label} tone={status.tone} /></td>
+                      <td>{formatPoints(order.amount)}</td>
+                      <td>{order.points_type}</td>
+                      <td>{paymentModeLabel(order.mode)}</td>
+                      <td>{formatDateTime(order.created_at)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    </>
+  )
+}
 
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <button className="btn btn-primary" style={{ width: 'auto' }}
-          onClick={() => navigate('/admin/orders')}>
-          订单查询
-        </button>
-        <button className="btn" style={{ width: 'auto', background: '#764ba2', color: '#fff' }}
-          onClick={() => navigate('/admin/audit')}>
-          审计日志
-        </button>
+function Metric({ title, value, icon: Icon, alert = false }: {
+  title: string
+  value: string
+  icon: LucideIcon
+  alert?: boolean
+}) {
+  return (
+    <section className={`metric-card ${alert ? 'metric-alert' : ''}`}>
+      <div>
+        <span>{title}</span>
+        <strong>{value}</strong>
       </div>
-    </div>
+      <Icon className="metric-icon" />
+    </section>
   )
 }

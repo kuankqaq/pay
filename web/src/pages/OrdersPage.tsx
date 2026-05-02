@@ -1,29 +1,11 @@
-import { useState, useEffect } from 'react'
-import { searchOrders, OrderRecord } from '../api/admin'
+import { Fragment, FormEvent, useEffect, useState } from 'react'
+import { ChevronDown, ChevronRight, ClipboardCopy, Search } from 'lucide-react'
+import { OrderRecord, searchOrders } from '../api/admin'
+import { Button, EmptyState, ErrorNotice, Field, PageHeader, Pagination, Panel, StatusBadge, SuccessNotice } from '../components/ui'
+import { compactId, formatDateTime, formatPoints, prettyJson } from '../lib/format'
+import { paymentModeLabel, statusMeta } from '../lib/status'
 
-const statusMap: Record<string, { label: string; cls: string }> = {
-  pending:    { label: '待支付', cls: 'status-pending' },
-  paid:       { label: '已支付', cls: 'status-paid' },
-  expired:    { label: '已过期', cls: 'status-expired' },
-  cancelled:  { label: '已取消', cls: 'status-cancelled' },
-  capturing:  { label: '担保中', cls: 'status-pending' },
-  captured:   { label: '已结算', cls: 'status-paid' },
-  refunded:   { label: '已退款', cls: 'status-cancelled' },
-  part_refund:{ label: '部分退款', cls: 'status-pending' },
-}
-
-function fmtTime(t: string | null) {
-  if (!t) return '-'
-  return new Date(t).toLocaleString('zh-CN')
-}
-
-function tryJSON(raw: string) {
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2)
-  } catch {
-    return raw || '-'
-  }
-}
+const PAGE_SIZE = 20
 
 export default function OrdersPage() {
   const [orders, setOrders] = useState<OrderRecord[]>([])
@@ -35,16 +17,16 @@ export default function OrdersPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [copied, setCopied] = useState('')
 
-  const loadOrders = async (p: number) => {
+  const loadOrders = async (nextPage: number) => {
     setLoading(true)
     setError('')
     try {
-      const result = await searchOrders({ ...filters, page: p, size: 20 })
-      setOrders(result.records)
-      setTotal(result.total)
-      setPage(result.page)
-    } catch (err: any) {
-      setError(err?.message || '加载失败')
+      const result = await searchOrders({ ...filters, page: nextPage, size: PAGE_SIZE })
+      setOrders(result.records || [])
+      setTotal(result.total || 0)
+      setPage(result.page || nextPage)
+    } catch (err) {
+      setError((err as { message?: string })?.message || '加载订单失败')
     } finally {
       setLoading(false)
     }
@@ -54,179 +36,130 @@ export default function OrdersPage() {
     loadOrders(1)
   }, [])
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault()
+  const onSearch = (event: FormEvent) => {
+    event.preventDefault()
     loadOrders(1)
   }
 
   const toggleExpand = (orderNo: string) => {
-    const next = new Set(expanded)
-    next.has(orderNo) ? next.delete(orderNo) : next.add(orderNo)
-    setExpanded(next)
+    setExpanded(current => {
+      const next = new Set(current)
+      next.has(orderNo) ? next.delete(orderNo) : next.add(orderNo)
+      return next
+    })
   }
 
-  const doCopy = (text: string) => {
-    navigator.clipboard.writeText(text).catch(() => {})
+  const copy = (text: string) => {
+    navigator.clipboard.writeText(text).catch(() => undefined)
     setCopied(text)
-    setTimeout(() => setCopied(''), 1500)
+    window.setTimeout(() => setCopied(''), 1500)
   }
-
-  const totalPages = Math.ceil(total / 20)
 
   return (
-    <div>
-      <div className="page-header">
-        <h1>订单查询</h1>
-        <p>查询和管理所有支付订单</p>
-      </div>
-
-      <div className="card">
-        <form className="filter-bar" onSubmit={handleSearch}>
-          <div className="form-group">
-            <label>应用ID</label>
-            <input
-              className="form-input"
-              value={filters.app_id}
-              onChange={e => setFilters({ ...filters, app_id: e.target.value })}
-              placeholder="app_id"
-            />
-          </div>
-          <div className="form-group">
-            <label>用户ID</label>
-            <input
-              className="form-input"
-              value={filters.user_id}
-              onChange={e => setFilters({ ...filters, user_id: e.target.value })}
-              placeholder="user_id"
-            />
-          </div>
-          <div className="form-group">
-            <label>状态</label>
-            <select
-              className="form-input"
-              value={filters.status}
-              onChange={e => setFilters({ ...filters, status: e.target.value })}
-            >
-              <option value="">全部</option>
+    <>
+      <PageHeader title="订单查询" description="查询支付订单、状态和商户侧元数据" />
+      <Panel>
+        <form className="filter-grid" onSubmit={onSearch}>
+          <Field label="应用 ID">
+            <input value={filters.app_id} onChange={event => setFilters({ ...filters, app_id: event.target.value })} placeholder="app_id" />
+          </Field>
+          <Field label="用户 ID">
+            <input value={filters.user_id} onChange={event => setFilters({ ...filters, user_id: event.target.value })} placeholder="user_id" />
+          </Field>
+          <Field label="状态">
+            <select value={filters.status} onChange={event => setFilters({ ...filters, status: event.target.value })}>
+              <option value="">全部状态</option>
               <option value="pending">待支付</option>
               <option value="paid">已支付</option>
               <option value="expired">已过期</option>
               <option value="cancelled">已取消</option>
-              <option value="capturing">担保中</option>
-              <option value="captured">已结算</option>
+              <option value="authorized">已冻结</option>
               <option value="refunded">已退款</option>
             </select>
-          </div>
-          <button className="btn btn-primary" type="submit" disabled={loading}>
-            {loading ? '查询中...' : '查询'}
-          </button>
+          </Field>
+          <Button tone="primary" icon={Search} loading={loading} type="submit">查询</Button>
         </form>
-      </div>
+      </Panel>
 
-      {error && <div className="login-error">{error}</div>}
+      {error && <ErrorNotice message={error} />}
+      {copied && <SuccessNotice message={`已复制订单号 ${compactId(copied)}`} />}
 
-      <div className="card">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style={{ width: 30 }}></th>
-                <th>订单号</th>
-                <th>商户订单号</th>
-                <th>状态</th>
-                <th>金额</th>
-                <th>积分类型</th>
-                <th>主题</th>
-                <th>模式</th>
-                <th>创建时间</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.length === 0 && !loading && (
+      <Panel>
+        {orders.length === 0 && !loading ? (
+          <EmptyState description="没有匹配的订单记录。" />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: 32, color: '#a0aec0' }}>
-                    暂无数据
-                  </td>
+                  <th className="narrow"></th>
+                  <th>订单号</th>
+                  <th>商户订单号</th>
+                  <th>状态</th>
+                  <th>积分</th>
+                  <th>积分类型</th>
+                  <th>主题</th>
+                  <th>模式</th>
+                  <th>创建时间</th>
+                  <th>操作</th>
                 </tr>
-              )}
-              {orders.map(o => (
-                <tr key={o.order_no} onClick={() => toggleExpand(o.order_no)}
-                  style={{ cursor: 'pointer', background: expanded.has(o.order_no) ? '#f7fafc' : undefined }}>
-                  <td style={{ color: '#a0aec0' }}>{expanded.has(o.order_no) ? '▼' : '▶'}</td>
-                  <td style={{ fontFamily: 'monospace', fontSize: 13 }}>
-                    <span
-                      style={{ cursor: 'pointer', userSelect: 'all' }}
-                      title="点击复制"
-                      onClick={e => { e.stopPropagation(); doCopy(o.order_no) }}
-                    >
-                      {o.order_no}
-                    </span>
-                    {copied === o.order_no && (
-                      <span style={{ marginLeft: 6, fontSize: 11, color: '#38a169' }}>已复制</span>
-                    )}
-                  </td>
-                  <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{o.merchant_order_no}</td>
-                  <td>
-                    <span className={`status-badge ${statusMap[o.status]?.cls || ''}`}>
-                      {statusMap[o.status]?.label || o.status}
-                    </span>
-                  </td>
-                  <td>{o.amount.toLocaleString()}</td>
-                  <td>{o.points_type}</td>
-                  <td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {o.subject}
-                  </td>
-                  <td>{o.mode === 'direct' ? '直付' : '担保'}</td>
-                  <td style={{ fontSize: 13, color: '#718096' }}>
-                    {fmtTime(o.created_at)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {orders.map(o => expanded.has(o.order_no) && (
-          <div key={o.order_no + '-detail'} style={{
-            background: '#f7fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: 8,
-            padding: 20,
-            marginTop: 12
-          }}>
-            <h4 style={{ marginBottom: 12, fontSize: 15 }}>订单详情 — {o.order_no}</h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, fontSize: 14 }}>
-              <div><strong>订单号:</strong> {o.order_no}</div>
-              <div><strong>商户订单号:</strong> {o.merchant_order_no}</div>
-              <div><strong>状态:</strong> <span className={`status-badge ${statusMap[o.status]?.cls || ''}`}>{statusMap[o.status]?.label || o.status}</span></div>
-              <div><strong>金额:</strong> {o.amount.toLocaleString()}</div>
-              <div><strong>积分类型:</strong> {o.points_type}</div>
-              <div><strong>模式:</strong> {o.mode === 'direct' ? '直接支付' : '担保支付'}</div>
-              <div><strong>主题:</strong> {o.subject}</div>
-              <div><strong>描述:</strong> {o.body || '-'}</div>
-              <div><strong>创建时间:</strong> {fmtTime(o.created_at)}</div>
-              <div><strong>支付时间:</strong> {fmtTime(o.paid_at)}</div>
-              <div><strong>取消时间:</strong> {fmtTime(o.cancelled_at)}</div>
-              <div><strong>过期时间:</strong> {fmtTime(o.expired_at)}</div>
-            </div>
-            {o.metadata && (
-              <div style={{ marginTop: 12 }}>
-                <strong style={{ fontSize: 14 }}>元数据:</strong>
-                <pre style={{ background: '#edf2f7', padding: 10, borderRadius: 6, fontSize: 12, marginTop: 4, overflow: 'auto', maxHeight: 200 }}>
-                  {tryJSON(o.metadata)}
-                </pre>
-              </div>
-            )}
-          </div>
-        ))}
-
-        {totalPages > 1 && (
-          <div className="pagination">
-            <button disabled={page <= 1} onClick={() => loadOrders(page - 1)}>上一页</button>
-            <span>第 {page} / {totalPages} 页（共 {total} 条）</span>
-            <button disabled={page >= totalPages} onClick={() => loadOrders(page + 1)}>下一页</button>
+              </thead>
+              <tbody>
+                {orders.map(order => {
+                  const status = statusMeta(order.status)
+                  const isOpen = expanded.has(order.order_no)
+                  return (
+                    <Fragment key={order.order_no}>
+                      <tr className={isOpen ? 'row-open' : ''}>
+                        <td>
+                          <button className="icon-button" onClick={() => toggleExpand(order.order_no)}>
+                            {isOpen ? <ChevronDown /> : <ChevronRight />}
+                          </button>
+                        </td>
+                        <td className="mono">{order.order_no}</td>
+                        <td className="mono">{order.merchant_order_no}</td>
+                        <td><StatusBadge label={status.label} tone={status.tone} /></td>
+                        <td>{formatPoints(order.amount)}</td>
+                        <td>{order.points_type}</td>
+                        <td className="truncate">{order.subject || '-'}</td>
+                        <td>{paymentModeLabel(order.mode)}</td>
+                        <td>{formatDateTime(order.created_at)}</td>
+                        <td>
+                          <button className="icon-button" title="复制订单号" onClick={() => copy(order.order_no)}>
+                            <ClipboardCopy />
+                          </button>
+                        </td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="detail-row">
+                          <td colSpan={10}><OrderDetail order={order} /></td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
         )}
+        {total > PAGE_SIZE && <Pagination page={page} total={total} size={PAGE_SIZE} onPageChange={loadOrders} />}
+      </Panel>
+    </>
+  )
+}
+
+function OrderDetail({ order }: { order: OrderRecord }) {
+  return (
+    <div className="detail-panel">
+      <div><span>订单号</span><strong>{order.order_no}</strong></div>
+      <div><span>商户订单号</span><strong>{order.merchant_order_no}</strong></div>
+      <div><span>支付时间</span><strong>{formatDateTime(order.paid_at)}</strong></div>
+      <div><span>取消时间</span><strong>{formatDateTime(order.cancelled_at)}</strong></div>
+      <div><span>过期时间</span><strong>{formatDateTime(order.expired_at)}</strong></div>
+      <div><span>描述</span><strong>{order.body || '-'}</strong></div>
+      <div className="detail-wide">
+        <span>元数据</span>
+        <pre>{prettyJson(order.metadata)}</pre>
       </div>
     </div>
   )
