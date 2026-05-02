@@ -2,8 +2,27 @@ package model
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
+
+const (
+	PointsTypePoints  = "points"
+	PointsTypeCredits = "credits"
+)
+
+func IsAllowedPointsType(pointsType string) bool {
+	switch strings.TrimSpace(pointsType) {
+	case PointsTypePoints, PointsTypeCredits:
+		return true
+	default:
+		return false
+	}
+}
+
+func NormalizePointsType(pointsType string) string {
+	return strings.TrimSpace(pointsType)
+}
 
 // --- Merchant App ---
 

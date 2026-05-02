@@ -303,6 +303,12 @@ func (s *AdminService) HandleManualAdjust(c *gin.Context) {
 		return
 	}
 
+	req.PointsType = model.NormalizePointsType(req.PointsType)
+	if !model.IsAllowedPointsType(req.PointsType) {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "points_type must be points or credits"})
+		return
+	}
+
 	if err := s.ManualAdjustPoints(adminID.(int), adminIP, req.UserID, req.PointsType, req.Amount, req.Reason); err != nil {
 		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
 		return

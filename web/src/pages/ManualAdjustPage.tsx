@@ -1,40 +1,49 @@
-import { useState } from 'react'
-import { manualAdjust, getAccount, AccountInfo } from '../api/admin'
+import { FormEvent, useState } from 'react'
+import { Search, ShieldAlert } from 'lucide-react'
+import { AccountInfo, getAccount, manualAdjust, POINTS_TYPES } from '../api/admin'
+import { PointsType } from '../api/user'
+import { Button, EmptyState, ErrorNotice, Field, PageHeader, Panel, StatusBadge, SuccessNotice } from '../components/ui'
+import { formatPoints } from '../lib/format'
+
+type AdjustForm = {
+  user_id: string
+  points_type: PointsType
+  amount: string
+  reason: string
+}
 
 export default function ManualAdjustPage() {
-  const [form, setForm] = useState({ user_id: '', points_type: '', amount: '', reason: '' })
+  const [form, setForm] = useState<AdjustForm>({ user_id: '', points_type: 'points', amount: '', reason: '' })
   const [loading, setLoading] = useState(false)
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null)
-  const [accounts, setAccounts] = useState<AccountInfo[] | null>(null)
   const [lookupLoading, setLookupLoading] = useState(false)
+  const [accounts, setAccounts] = useState<AccountInfo[] | null>(null)
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
-  const showToast = (type: 'success' | 'error', msg: string) => {
-    setToast({ type, msg })
-    setTimeout(() => setToast(null), 3500)
+  const showMessage = (type: 'success' | 'error', text: string) => {
+    setMessage({ type, text })
+    window.setTimeout(() => setMessage(null), 3500)
   }
 
-  const handleLookup = async () => {
+  const lookup = async () => {
     if (!form.user_id.trim()) return
     setLookupLoading(true)
     try {
       const result = await getAccount(form.user_id.trim())
       setAccounts(result)
-      if (result.length === 0) {
-        showToast('error', '未找到该用户的积分账户')
-      }
-    } catch (err: any) {
-      showToast('error', err?.message || '查询失败')
+      if (result.length === 0) showMessage('error', '未找到该用户的积分账户')
+    } catch (err) {
       setAccounts(null)
+      showMessage('error', (err as { message?: string })?.message || '账户查询失败')
     } finally {
       setLookupLoading(false)
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const amount = parseInt(form.amount)
-    if (!form.user_id.trim() || !form.points_type.trim() || isNaN(amount) || amount === 0 || !form.reason.trim()) {
-      showToast('error', '请填写所有必填字段')
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const amount = Number.parseInt(form.amount, 10)
+    if (!form.user_id.trim() || !form.points_type.trim() || Number.isNaN(amount) || amount === 0 || !form.reason.trim()) {
+      showMessage('error', '请填写用户 ID、积分类型、非零金额和调账原因')
       return
     }
 
@@ -42,115 +51,73 @@ export default function ManualAdjustPage() {
     try {
       await manualAdjust({
         user_id: form.user_id.trim(),
-        points_type: form.points_type.trim(),
+        points_type: form.points_type,
         amount,
         reason: form.reason.trim(),
       })
-      showToast('success', '调账成功')
-      setForm({ user_id: '', points_type: '', amount: '', reason: '' })
+      showMessage('success', '调账成功，账本记录已写入')
+      setForm({ user_id: '', points_type: 'points', amount: '', reason: '' })
       setAccounts(null)
-    } catch (err: any) {
-      showToast('error', err?.message || '调账失败')
+    } catch (err) {
+      showMessage('error', (err as { message?: string })?.message || '调账失败')
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div>
-      {toast && (
-        <div className={`toast ${toast.type === 'success' ? 'toast-success' : 'toast-error'}`}>
-          {toast.msg}
-        </div>
-      )}
+    <>
+      <PageHeader title="手工调账" description="仅超级管理员可对用户积分进行人工增减，所有操作写入审计日志" />
+      {message?.type === 'success' && <SuccessNotice message={message.text} />}
+      {message?.type === 'error' && <ErrorNotice message={message.text} />}
 
-      <div className="page-header">
-        <h1>手动调账</h1>
-        <p>超级管理员可手动调整用户积分余额（正数=增加，负数=扣减）</p>
-      </div>
-
-      <div className="card">
-        <form onSubmit={handleSubmit}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-            <div className="form-group">
-              <label>用户ID *</label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  className="form-input"
-                  value={form.user_id}
-                  onChange={e => setForm({ ...form, user_id: e.target.value })}
-                  placeholder="输入用户ID"
-                />
-                <button type="button" className="btn" style={{ width: 'auto', padding: '10px 16px', background: '#718096', color: '#fff' }}
-                  onClick={handleLookup} disabled={lookupLoading}>
-                  {lookupLoading ? '查询中...' : '查账户'}
-                </button>
+      <div className="split-grid">
+        <Panel title="调账表单" description="正数增加积分，负数扣减积分">
+          <form className="form-stack" onSubmit={submit}>
+            <Field label="用户 ID">
+              <div className="inline-field">
+                <input value={form.user_id} onChange={event => setForm({ ...form, user_id: event.target.value })} placeholder="输入用户 ID" />
+                <Button type="button" icon={Search} loading={lookupLoading} onClick={lookup}>查账户</Button>
               </div>
-            </div>
-            <div className="form-group">
-              <label>积分类型 *</label>
-              <input
-                className="form-input"
-                value={form.points_type}
-                onChange={e => setForm({ ...form, points_type: e.target.value })}
-                placeholder="例如: gold, points, credits"
-              />
-            </div>
-            <div className="form-group">
-              <label>金额（正数增加 / 负数扣减）*</label>
-              <input
-                className="form-input"
-                type="number"
-                value={form.amount}
-                onChange={e => setForm({ ...form, amount: e.target.value })}
-                placeholder="例如: 1000 或 -500"
-              />
-            </div>
-            <div className="form-group">
-              <label>调账原因 *</label>
-              <input
-                className="form-input"
-                value={form.reason}
-                onChange={e => setForm({ ...form, reason: e.target.value })}
-                placeholder="简述调账原因"
-              />
-            </div>
-          </div>
+            </Field>
+            <Field label="积分类型">
+              <select value={form.points_type} onChange={event => setForm({ ...form, points_type: event.target.value as PointsType })}>
+                {POINTS_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+              </select>
+            </Field>
+            <Field label="金额">
+              <input type="number" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} placeholder="例如 1000 或 -500" />
+            </Field>
+            <Field label="调账原因">
+              <textarea value={form.reason} onChange={event => setForm({ ...form, reason: event.target.value })} placeholder="请说明业务原因" rows={4} />
+            </Field>
+            <Button tone="danger" icon={ShieldAlert} loading={loading} type="submit">确认调账</Button>
+          </form>
+        </Panel>
 
-          {accounts && accounts.length > 0 && (
-            <div style={{ marginTop: 16, background: '#f7fafc', borderRadius: 8, padding: 16 }}>
-              <h4 style={{ marginBottom: 10, fontSize: 14, color: '#4a5568' }}>
-                用户 {form.user_id} 的积分账户
-              </h4>
-              <table style={{ fontSize: 13 }}>
-                <thead>
-                  <tr>
-                    <th>积分类型</th>
-                    <th>可用余额</th>
-                    <th>冻结余额</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {accounts.map(a => (
-                    <tr key={a.points_type}>
-                      <td>{a.points_type}</td>
-                      <td>{a.balance.toLocaleString()}</td>
-                      <td>{a.frozen_balance.toLocaleString()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <Panel title="账户快照" description="提交前建议先查询当前余额">
+          {!accounts ? (
+            <EmptyState title="尚未查询账户" description="输入用户 ID 后可查看该用户当前积分账户。" />
+          ) : accounts.length === 0 ? (
+            <EmptyState title="暂无积分账户" />
+          ) : (
+            <div className="account-list">
+              {accounts.map(account => (
+                <div className="account-row" key={account.points_type}>
+                  <div>
+                    <strong>{account.points_type.toUpperCase()}</strong>
+                    <span>用户 {account.user_id}</span>
+                  </div>
+                  <div>
+                    <StatusBadge label={`可用 ${formatPoints(account.balance)}`} tone="success" />
+                    <StatusBadge label={`冻结 ${formatPoints(account.frozen_balance)}`} tone="warning" />
+                  </div>
+                </div>
+              ))}
             </div>
           )}
-
-          <div style={{ marginTop: 20 }}>
-            <button className="btn btn-danger" type="submit" disabled={loading}
-              style={{ width: 'auto', minWidth: 140 }}>
-              {loading ? '处理中...' : '确认调账'}
-            </button>
-          </div>
-        </form>
+        </Panel>
       </div>
-    </div>
+    </>
   )
 }

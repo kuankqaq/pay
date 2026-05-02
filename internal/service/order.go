@@ -34,6 +34,11 @@ func NewOrderService(db *sqlx.DB, redisClient *redis.Client, checkoutSecret, che
 }
 
 func (s *OrderService) CreateOrder(req *model.CreateOrderRequest, appID string) (*model.PointsOrderResponse, int, error) {
+	req.PointsType = model.NormalizePointsType(req.PointsType)
+	if !model.IsAllowedPointsType(req.PointsType) {
+		return nil, http.StatusBadRequest, fmt.Errorf("points_type must be points or credits")
+	}
+
 	// 1. Check idempotency
 	if cached, err := postgres.GetIdempotencyRecord(s.DB, req.IdempotencyKey); err == nil {
 		var resp model.APIResponse

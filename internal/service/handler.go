@@ -270,7 +270,11 @@ func (h *Handler) CaptureOrder(c *gin.Context) {
 func (h *Handler) QueryAccountBalance(c *gin.Context) {
 	appID, _ := c.Get("app_id")
 	userID := c.Param("user_id")
-	pointsType := c.DefaultQuery("points_type", "gold")
+	pointsType := model.NormalizePointsType(c.DefaultQuery("points_type", model.PointsTypePoints))
+	if !model.IsAllowedPointsType(pointsType) {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "points_type must be points or credits"})
+		return
+	}
 
 	app, err := postgres.GetMerchantApp(h.DB, appID.(string))
 	if err != nil {
@@ -300,7 +304,11 @@ func (h *Handler) QueryAccountBalance(c *gin.Context) {
 func (h *Handler) QueryAccountLedger(c *gin.Context) {
 	appID, _ := c.Get("app_id")
 	userID := c.Param("user_id")
-	pointsType := c.DefaultQuery("points_type", "gold")
+	pointsType := model.NormalizePointsType(c.DefaultQuery("points_type", model.PointsTypePoints))
+	if !model.IsAllowedPointsType(pointsType) {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "points_type must be points or credits"})
+		return
+	}
 	page := parseInt(c.DefaultQuery("page", "1"), 1)
 	size := parseInt(c.DefaultQuery("size", "20"), 20)
 

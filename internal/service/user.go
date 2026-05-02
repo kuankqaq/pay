@@ -264,7 +264,8 @@ func (s *UserService) HandleTransfer(c *gin.Context) {
 		return
 	}
 	toUser := strings.TrimSpace(req.ToUserID)
-	if toUser == "" || req.PointsType == "" || req.Amount <= 0 {
+	req.PointsType = model.NormalizePointsType(req.PointsType)
+	if toUser == "" || !model.IsAllowedPointsType(req.PointsType) || req.Amount <= 0 {
 		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "invalid transfer params"})
 		return
 	}

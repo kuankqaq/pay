@@ -1,22 +1,9 @@
-const API_BASE = '/api/v1'
+import { POINTS_TYPES, PointsType } from './user'
+import { ApiError, request } from './http'
 
-export interface ApiError {
-  code: number
-  message: string
-}
+export { POINTS_TYPES }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const resp = await fetch(`${API_BASE}${url}`, {
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    ...options,
-  })
-  const data = await resp.json()
-  if (data.code !== 0) {
-    throw { code: data.code, message: data.message } as ApiError
-  }
-  return data.data as T
-}
+export type { ApiError }
 
 export interface LoginResult {
   token: string
@@ -36,7 +23,7 @@ export interface OrderRecord {
   merchant_order_no: string
   status: string
   amount: number
-  points_type: string
+  points_type: PointsType
   mode: string
   subject: string
   body: string
@@ -78,8 +65,8 @@ export interface MerchantApp {
   app_name: string
   status: number
   notify_url: string
-  return_urls: string[]
-  ip_whitelist: string[]
+  return_urls: string[] | null
+  ip_whitelist: string[] | null
   rate_limit_qps: number
   created_at: string
   updated_at: string
@@ -91,13 +78,35 @@ export interface CreatedMerchantApp {
   app_secret: string
   notify_secret: string
   notify_url: string
-  return_urls: string[]
-  ip_whitelist: string[]
+  return_urls: string[] | null
+  ip_whitelist: string[] | null
   rate_limit_qps: number
   status: number
 }
 
-// Auth
+export interface DashboardStats {
+  today_orders: number
+  today_revenue: number
+  pending_orders: number
+  total_accounts: number
+  recent_orders: OrderRecord[]
+}
+
+export interface AccountInfo {
+  user_id: string
+  points_type: PointsType
+  balance: number
+  frozen_balance: number
+}
+
+function toQuery(params: Record<string, string | number | undefined>) {
+  const query = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') query.set(key, String(value))
+  })
+  return query.toString()
+}
+
 export function login(username: string, password: string): Promise<LoginResult> {
   return request<LoginResult>('/admin/login', {
     method: 'POST',
@@ -113,7 +122,6 @@ export function getCurrentUser(): Promise<AdminUser> {
   return request<AdminUser>('/admin/me')
 }
 
-// Orders
 export function searchOrders(params: {
   app_id?: string
   user_id?: string
@@ -121,56 +129,29 @@ export function searchOrders(params: {
   page?: number
   size?: number
 }): Promise<OrderListResult> {
-  const qs = new URLSearchParams()
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== '') qs.set(k, String(v))
-  })
-  return request<OrderListResult>(`/admin/orders?${qs.toString()}`)
+  return request<OrderListResult>(`/admin/orders?${toQuery(params)}`)
 }
 
-// Audit Log
 export function getAuditLog(params: {
   target_type?: string
   target_id?: string
   page?: number
   size?: number
 }): Promise<AuditLogResult> {
-  const qs = new URLSearchParams()
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== '') qs.set(k, String(v))
-  })
-  return request<AuditLogResult>(`/admin/audit?${qs.toString()}`)
+  return request<AuditLogResult>(`/admin/audit?${toQuery(params)}`)
 }
 
-export interface DashboardStats {
-  today_orders: number
-  today_revenue: number
-  pending_orders: number
-  total_accounts: number
-  recent_orders: OrderRecord[]
-}
-
-export interface AccountInfo {
-  user_id: string
-  points_type: string
-  balance: number
-  frozen_balance: number
-}
-
-// Dashboard
 export function getDashboard(): Promise<DashboardStats> {
   return request<DashboardStats>('/admin/dashboard')
 }
 
-// Account lookup
 export function getAccount(userId: string): Promise<AccountInfo[]> {
   return request<AccountInfo[]>(`/admin/accounts/${encodeURIComponent(userId)}`)
 }
 
-// Adjust
 export function manualAdjust(data: {
   user_id: string
-  points_type: string
+  points_type: PointsType
   amount: number
   reason: string
 }): Promise<void> {
