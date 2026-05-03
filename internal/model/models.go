@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const (
@@ -27,17 +29,17 @@ func NormalizePointsType(pointsType string) string {
 // --- Merchant App ---
 
 type MerchantApp struct {
-	AppID        string    `db:"app_id" json:"app_id"`
-	AppName      string    `db:"app_name" json:"app_name"`
-	AppSecret    string    `db:"app_secret" json:"-"`
-	Status       int       `db:"status" json:"status"`
-	NotifyURL    string    `db:"notify_url" json:"notify_url"`
-	NotifySecret string    `db:"notify_secret" json:"-"`
-	ReturnURLs   []string  `db:"return_urls" json:"return_urls"`
-	IPWhitelist  []string  `db:"ip_whitelist" json:"ip_whitelist"`
-	RateLimitQPS int       `db:"rate_limit_qps" json:"rate_limit_qps"`
-	CreatedAt    time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
+	AppID        string         `db:"app_id" json:"app_id"`
+	AppName      string         `db:"app_name" json:"app_name"`
+	AppSecret    string         `db:"app_secret" json:"-"`
+	Status       int            `db:"status" json:"status"`
+	NotifyURL    string         `db:"notify_url" json:"notify_url"`
+	NotifySecret string         `db:"notify_secret" json:"-"`
+	ReturnURLs   pq.StringArray `db:"return_urls" json:"return_urls"`
+	IPWhitelist  pq.StringArray `db:"ip_whitelist" json:"ip_whitelist"`
+	RateLimitQPS int            `db:"rate_limit_qps" json:"rate_limit_qps"`
+	CreatedAt    time.Time      `db:"created_at" json:"created_at"`
+	UpdatedAt    time.Time      `db:"updated_at" json:"updated_at"`
 }
 
 // --- Points Account ---

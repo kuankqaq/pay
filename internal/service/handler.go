@@ -2,8 +2,8 @@ package service
 
 import (
 	"log"
-	"net/url"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -68,7 +68,7 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 	if req.NotifyURL == "" {
 		req.NotifyURL = app.NotifyURL
 	}
-	if req.ReturnURL != "" && !isReturnURLAllowed(req.ReturnURL, app.ReturnURLs) {
+	if req.ReturnURL != "" && !isReturnURLAllowed(req.ReturnURL, []string(app.ReturnURLs)) {
 		c.JSON(http.StatusBadRequest, model.APIResponse{Code: model.ErrCodeInvalidReturnURL, Message: "return_url is not allowed"})
 		return
 	}
