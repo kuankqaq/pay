@@ -66,9 +66,18 @@ func EnsureAccount(db *sqlx.Tx, userID, pointsType string) (*model.PointsAccount
 		return nil, err
 	}
 	if a.ID == 0 {
-		return nil, fmt.Errorf("failed to create account")
+		return GetAccountByUserAndTypeForUpdate(db, userID, pointsType)
 	}
 	return a, nil
+}
+
+func EnsureDefaultAccounts(db *sqlx.Tx, userID string) error {
+	for _, pointsType := range []string{model.PointsTypePoints, model.PointsTypeCredits} {
+		if _, err := EnsureAccount(db, userID, pointsType); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func UpdateAccountDeduct(db *sqlx.Tx, accountID, amount, version int64) (bool, error) {

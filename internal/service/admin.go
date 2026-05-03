@@ -2,6 +2,7 @@ package service
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 
@@ -318,11 +320,11 @@ func (s *AdminService) HandleManualAdjust(c *gin.Context) {
 
 func (s *AdminService) HandleDashboard(c *gin.Context) {
 	var stats struct {
-		TodayOrders  int64 `json:"today_orders"`
-		TodayRevenue int64 `json:"today_revenue"`
-		PendingOrders int64 `json:"pending_orders"`
-		TotalAccounts int64 `json:"total_accounts"`
-		RecentOrders []model.PointsOrderResponse `json:"recent_orders"`
+		TodayOrders   int64                       `json:"today_orders"`
+		TodayRevenue  int64                       `json:"today_revenue"`
+		PendingOrders int64                       `json:"pending_orders"`
+		TotalAccounts int64                       `json:"total_accounts"`
+		RecentOrders  []model.PointsOrderResponse `json:"recent_orders"`
 	}
 
 	s.DB.Get(&stats.TodayOrders, `SELECT COUNT(*) FROM points_orders WHERE created_at >= CURRENT_DATE`)
@@ -462,16 +464,60 @@ func (s *AdminService) HandleCreateApp(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, model.APIResponse{Code: 0, Message: "success", Data: gin.H{
-		"app_id":        appID,
-		"app_name":      app.AppName,
-		"app_secret":    appSecret,
-		"notify_secret": notifySecret,
-		"notify_url":    app.NotifyURL,
-		"return_urls":   app.ReturnURLs,
-		"ip_whitelist":  app.IPWhitelist,
+		"app_id":         appID,
+		"app_name":       app.AppName,
+		"app_secret":     appSecret,
+		"notify_secret":  notifySecret,
+		"notify_url":     app.NotifyURL,
+		"return_urls":    app.ReturnURLs,
+		"ip_whitelist":   app.IPWhitelist,
 		"rate_limit_qps": qps,
 		"status":         1,
 	}})
+}
+
+func (s *AdminService) HandleUpdateApp(c *gin.Context) {
+	appID := strings.TrimSpace(c.Param("app_id"))
+	if appID == "" {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "app_id is required"})
+		return
+	}
+
+	var req struct {
+		AppName      string   `json:"app_name" binding:"required"`
+		NotifyURL    string   `json:"notify_url" binding:"required"`
+		ReturnURLs   []string `json:"return_urls"`
+		IPWhitelist  []string `json:"ip_whitelist"`
+		RateLimitQPS int      `json:"rate_limit_qps"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
+
+	qps := req.RateLimitQPS
+	if qps <= 0 {
+		qps = 100
+	}
+
+	app := &model.MerchantApp{
+		AppID:        appID,
+		AppName:      strings.TrimSpace(req.AppName),
+		NotifyURL:    strings.TrimSpace(req.NotifyURL),
+		ReturnURLs:   sanitizeStringList(req.ReturnURLs),
+		IPWhitelist:  sanitizeStringList(req.IPWhitelist),
+		RateLimitQPS: qps,
+	}
+	if err := postgres.UpdateMerchantApp(s.DB, app); err != nil {
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, model.APIResponse{Code: 9999, Message: "merchant app not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, model.APIResponse{Code: 0, Message: "success"})
 }
 
 func (s *AdminService) HandleUpdateAppStatus(c *gin.Context) {
@@ -498,6 +544,24 @@ func (s *AdminService) HandleUpdateAppStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, model.APIResponse{Code: 0, Message: "success"})
 }
 
+func (s *AdminService) HandleDeleteApp(c *gin.Context) {
+	appID := strings.TrimSpace(c.Param("app_id"))
+	if appID == "" {
+		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "app_id is required"})
+		return
+	}
+
+	if err := postgres.DeleteMerchantApp(s.DB, appID); err != nil {
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, model.APIResponse{Code: 9999, Message: "merchant app not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, model.APIResponse{Code: 0, Message: "success"})
+}
+
 func randomHex(byteLen int) string {
 	buf := make([]byte, byteLen)
 	if _, err := rand.Read(buf); err != nil {
@@ -506,7 +570,7 @@ func randomHex(byteLen int) string {
 	return hex.EncodeToString(buf)
 }
 
-func sanitizeStringList(values []string) []string {
+func sanitizeStringList(values []string) pq.StringArray {
 	out := make([]string, 0, len(values))
 	for _, v := range values {
 		trimmed := strings.TrimSpace(v)
@@ -514,5 +578,5 @@ func sanitizeStringList(values []string) []string {
 			out = append(out, trimmed)
 		}
 	}
-	return out
+	return pq.StringArray(out)
 }

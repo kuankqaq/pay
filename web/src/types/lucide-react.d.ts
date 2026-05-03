@@ -30,17 +30,21 @@ declare module 'lucide-react' {
   export const LockKeyhole: LucideIcon
   export const LogIn: LucideIcon
   export const LogOut: LucideIcon
+  export const Pencil: LucideIcon
   export const Plus: LucideIcon
   export const Power: LucideIcon
   export const ReceiptText: LucideIcon
   export const RefreshCw: LucideIcon
+  export const Save: LucideIcon
   export const Search: LucideIcon
   export const Send: LucideIcon
   export const Settings2: LucideIcon
   export const ShieldAlert: LucideIcon
   export const ShieldCheck: LucideIcon
+  export const Trash2: LucideIcon
   export const User: LucideIcon
   export const UserPlus: LucideIcon
   export const UsersRound: LucideIcon
   export const WalletCards: LucideIcon
+  export const X: LucideIcon
 }

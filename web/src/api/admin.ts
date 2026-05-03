@@ -178,9 +178,28 @@ export function createMerchantApp(data: {
   })
 }
 
+export function updateMerchantApp(appId: string, data: {
+  app_name: string
+  notify_url: string
+  return_urls: string[]
+  ip_whitelist: string[]
+  rate_limit_qps?: number
+}): Promise<void> {
+  return request<void>(`/admin/apps/${encodeURIComponent(appId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
 export function updateMerchantAppStatus(appId: string, status: 0 | 1): Promise<void> {
   return request<void>(`/admin/apps/${encodeURIComponent(appId)}/status`, {
     method: 'POST',
     body: JSON.stringify({ status }),
+  })
+}
+
+export function deleteMerchantApp(appId: string): Promise<void> {
+  return request<void>(`/admin/apps/${encodeURIComponent(appId)}`, {
+    method: 'DELETE',
   })
 }

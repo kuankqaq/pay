@@ -192,6 +192,78 @@
 - `GET /api/v1/admin/audit`
 - `GET /api/v1/admin/accounts/:user_id`
 
+### 4.3 商户应用管理
+
+> 本组接口需要管理端登录态。查询允许 `operator` / `super_admin`，创建、修改、启停、删除仅允许 `super_admin`。
+
+#### 查询应用列表
+
+`GET /api/v1/admin/apps`
+
+返回 `MerchantApp[]`：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| app_id | string | 商户应用 ID |
+| app_name | string | 应用名称 |
+| status | int | `1` 启用，`0` 禁用 |
+| notify_url | string | 默认异步通知地址 |
+| return_urls | string[] | 回跳白名单 |
+| ip_whitelist | string[] | IP 白名单 |
+| rate_limit_qps | int | QPS 限流 |
+| created_at | string | 创建时间 |
+| updated_at | string | 更新时间 |
+
+#### 创建应用
+
+`POST /api/v1/admin/apps`
+
+```json
+{
+  "app_name": "Demo 商户",
+  "notify_url": "https://merchant.example.com/pay/notify",
+  "return_urls": ["https://merchant.example.com"],
+  "ip_whitelist": ["203.0.113.10"],
+  "rate_limit_qps": 100
+}
+```
+
+可选传入 `app_id`、`app_secret`、`notify_secret`；不传时平台自动生成。创建成功会返回 `app_secret` 与 `notify_secret`，这两个密钥只在创建响应中返回，请立即保存。
+
+#### 修改应用
+
+`PUT /api/v1/admin/apps/:app_id`
+
+```json
+{
+  "app_name": "Demo 商户",
+  "notify_url": "https://merchant.example.com/pay/notify",
+  "return_urls": ["https://merchant.example.com", "https://m.merchant.example.com"],
+  "ip_whitelist": ["203.0.113.10"],
+  "rate_limit_qps": 200
+}
+```
+
+该接口修改应用名称、通知地址、回跳白名单、IP 白名单和 QPS 限流，不修改 `app_secret` / `notify_secret` / `status`。
+
+#### 启用或禁用应用
+
+`POST /api/v1/admin/apps/:app_id/status`
+
+```json
+{
+  "status": 0
+}
+```
+
+`status` 仅允许 `0` 或 `1`。禁用后，商户侧签名接口会返回“应用已禁用”。
+
+#### 删除应用
+
+`DELETE /api/v1/admin/apps/:app_id`
+
+删除仅适用于没有历史订单引用的商户应用。若已有订单通过外键引用该应用，数据库会拒绝删除；此时应优先禁用应用，保留历史订单与对账链路。
+
 ---
 
 ## 5. 用户中心 API（新增）

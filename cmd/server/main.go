@@ -106,7 +106,9 @@ func main() {
 				admin.GET("/accounts/:user_id", middleware.RequireRole(model.RoleOperator, model.RoleSuperAdmin), adminSvc.HandleGetAccount)
 				admin.GET("/apps", middleware.RequireRole(model.RoleOperator, model.RoleSuperAdmin), adminSvc.HandleListApps)
 				admin.POST("/apps", middleware.RequireRole(model.RoleSuperAdmin), adminSvc.HandleCreateApp)
+				admin.PUT("/apps/:app_id", middleware.RequireRole(model.RoleSuperAdmin), adminSvc.HandleUpdateApp)
 				admin.POST("/apps/:app_id/status", middleware.RequireRole(model.RoleSuperAdmin), adminSvc.HandleUpdateAppStatus)
+				admin.DELETE("/apps/:app_id", middleware.RequireRole(model.RoleSuperAdmin), adminSvc.HandleDeleteApp)
 			}
 		}
 

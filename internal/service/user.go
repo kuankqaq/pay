@@ -77,8 +77,15 @@ func (s *UserService) HandleRegister(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to hash password"})
 		return
 	}
+	tx, err := s.DB.Beginx()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to create user"})
+		return
+	}
+	defer tx.Rollback()
+
 	var id int64
-	err = s.DB.Get(&id, `
+	err = tx.Get(&id, `
 		INSERT INTO user_accounts (username, password_hash, status)
 		VALUES ($1, $2, 1)
 		RETURNING id
@@ -88,6 +95,14 @@ func (s *UserService) HandleRegister(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "username already exists"})
 			return
 		}
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to create user"})
+		return
+	}
+	if err := postgres.EnsureDefaultAccounts(tx, username); err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to create user accounts"})
+		return
+	}
+	if err := tx.Commit(); err != nil {
 		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: "failed to create user"})
 		return
 	}
@@ -537,12 +552,24 @@ func (s *UserService) findOrCreateUserByEmail(email string) (*model.UserAccount,
 		return nil, err
 	}
 
-	err = s.DB.Get(&user, `
+	tx, err := s.DB.Beginx()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	err = tx.Get(&user, `
 		INSERT INTO user_accounts (username, email, password_hash, status)
 		VALUES ($1, $2, NULL, 1)
 		RETURNING *
 	`, email, email)
 	if err != nil {
+		return nil, err
+	}
+	if err := postgres.EnsureDefaultAccounts(tx, user.Username); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &user, nil
