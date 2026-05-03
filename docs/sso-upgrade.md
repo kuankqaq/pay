@@ -8,7 +8,7 @@ cd /opt/pay
 npm --prefix web install
 npm --prefix web run build
 
-/www/server/pgsql/bin/psql -h localhost -U CRazu -d crazu -f migrations/000003_user_sso.sql
+/www/server/pgsql/bin/psql -h localhost -U CRazu -d crazu -f migrations/000004_backfill_user_default_accounts.sql
 
 /www/server/pgsql/bin/psql -h localhost -U CRazu -d crazu -c "UPDATE user_accounts SET email = 'user@example.com' WHERE username = 'old_username';"
 
