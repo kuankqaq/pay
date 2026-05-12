@@ -34,6 +34,29 @@ func NewAdminService(db *sqlx.DB, jwtSecret string, rdb *redis.Client) *AdminSer
 	return &AdminService{DB: db, JWTSecret: jwtSecret, RDB: rdb}
 }
 
+func (s *AdminService) resolveAccountUserID(identifier string) (string, error) {
+	userID := strings.TrimSpace(identifier)
+	if userID == "" {
+		return "", nil
+	}
+
+	var username string
+	err := s.DB.Get(&username, `
+		SELECT username
+		FROM user_accounts
+		WHERE username = $1 OR id::text = $1
+		ORDER BY CASE WHEN username = $1 THEN 0 ELSE 1 END
+		LIMIT 1
+	`, userID)
+	if err == nil {
+		return username, nil
+	}
+	if err == sql.ErrNoRows {
+		return userID, nil
+	}
+	return "", err
+}
+
 // Login authenticates an admin user and returns a JWT (still available for API use).
 func (s *AdminService) Login(username, password string) (string, error) {
 	var admin model.AdminUser
@@ -68,6 +91,11 @@ func (s *AdminService) ManualAdjustPoints(adminID int, adminIP string, userID, p
 		return err
 	}
 	defer tx.Rollback()
+
+	userID, err = s.resolveAccountUserID(userID)
+	if err != nil {
+		return err
+	}
 
 	account, err := postgres.EnsureAccount(tx, userID, pointsType)
 	if err != nil {
@@ -348,7 +376,11 @@ func (s *AdminService) HandleDashboard(c *gin.Context) {
 }
 
 func (s *AdminService) HandleGetAccount(c *gin.Context) {
-	userID := c.Param("user_id")
+	userID, err := s.resolveAccountUserID(c.Param("user_id"))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
+	}
 	if userID == "" {
 		c.JSON(http.StatusBadRequest, model.APIResponse{Code: 9999, Message: "user_id is required"})
 		return
@@ -373,8 +405,15 @@ func (s *AdminService) HandleGetAccount(c *gin.Context) {
 	var accounts []AccountInfo
 	for rows.Next() {
 		var a AccountInfo
-		rows.Scan(&a.UserID, &a.PointsType, &a.Balance, &a.FrozenBalance)
+		if err := rows.Scan(&a.UserID, &a.PointsType, &a.Balance, &a.FrozenBalance); err != nil {
+			c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
+			return
+		}
 		accounts = append(accounts, a)
+	}
+	if err := rows.Err(); err != nil {
+		c.JSON(http.StatusInternalServerError, model.APIResponse{Code: 9999, Message: err.Error()})
+		return
 	}
 	if accounts == nil {
 		accounts = []AccountInfo{}

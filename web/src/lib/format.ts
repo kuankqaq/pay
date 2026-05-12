@@ -14,8 +14,11 @@ export function compactId(value: string, head = 8, tail = 6) {
   return `${value.slice(0, head)}...${value.slice(-tail)}`
 }
 
-export function prettyJson(raw?: string | null) {
+export function prettyJson(raw?: unknown) {
   if (!raw) return '-'
+  if (typeof raw !== 'string') {
+    return JSON.stringify(raw, null, 2)
+  }
   try {
     return JSON.stringify(JSON.parse(raw), null, 2)
   } catch {
