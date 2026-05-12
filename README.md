@@ -2,7 +2,7 @@
 
 基于内部积分体系的轻量级支付收银台系统，为业务方提供积分支付创建、用户收银台确认、异步通知、退款、对账等完整支付能力。
 
-需配合[SSO](github.com/kuankqaq/sso)使用
+需配合[SSO](https://github.com/kuankqaq/sso)使用
 
 ## 系统定位
 
