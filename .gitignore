@@ -2,7 +2,7 @@
 /server
 /bin/server
 bin/server
-
+server-linux
 # Environment
 .env
 *.env.local
